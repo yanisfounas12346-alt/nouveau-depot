@@ -1,2 +1,3 @@
-# nouveau-depot
-Un nouveau dépôt
+# MangaVoice 0.1
+Android prototype: import authorized manga images or CBZ/ZIP, local French OCR, optional OpenAI-compatible visual model endpoint for narrative, Android TTS playback in a foreground service and saved progress.
+This branch is separate from the Wildsport main branch. Build with Gradle 8.9 and Android SDK 35, JDK 17. GitHub Actions produces a debug APK. Authentic anime voices, direct Anime-Sama integration and sound effects are not included. Install an offline French voice in Android settings. Use a trusted local network or HTTPS for the optional visual model.

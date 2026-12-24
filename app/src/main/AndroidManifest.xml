@@ -1,55 +1,15 @@
-<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
-    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
-
-    <application
-        android:allowBackup="true"
-        android:label="Wildsport"
-        android:icon="@drawable/ic_wildsport"
-        android:roundIcon="@drawable/ic_wildsport"
-        android:supportsRtl="true"
-        android:theme="@style/Theme.Objectif30">
-
-        <activity
-            android:name=".RunTrackerActivity"
-            android:exported="false" />
-
-        <service
-            android:name=".RunTrackingService"
-            android:exported="false"
-            android:foregroundServiceType="location" />
-
-        <activity
-            android:name=".LeclercActivity"
-            android:exported="false" />
-
-        <activity
-            android:name=".MainActivity"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
-
-        <receiver
-            android:name=".notifications.ReminderReceiver"
-            android:exported="false" />
-
-        <receiver
-            android:name=".notifications.BootReceiver"
-            android:enabled="true"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-            </intent-filter>
-        </receiver>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <queries><intent><action android:name="android.intent.action.TTS_SERVICE" /></intent></queries>
+    <application android:theme="@style/AppTheme" android:label="MangaVoice" android:allowBackup="false" android:usesCleartextTraffic="true" android:supportsRtl="true">
+      <activity android:name=".MainActivity" android:exported="true">
+        <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+        <intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="image/*"/></intent-filter>
+        <intent-filter><action android:name="android.intent.action.SEND_MULTIPLE"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="image/*"/></intent-filter>
+      </activity>
+      <service android:name=".ReaderService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
     </application>
 </manifest>
