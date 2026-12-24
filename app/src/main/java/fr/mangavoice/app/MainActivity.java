@@ -84,7 +84,32 @@ public class MainActivity extends Activity {
 
   private void pick(){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("*/*");i.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/*","application/zip","application/vnd.comicbook+zip","application/octet-stream"});i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);startActivityForResult(i,PICK);}
   @Override protected void onActivityResult(int r,int c,Intent d){super.onActivityResult(r,c,d);if(r!=PICK||c!=RESULT_OK||d==null)return;List<Uri> uris=new ArrayList<>();if(d.getClipData()!=null)for(int j=0;j<d.getClipData().getItemCount();j++)uris.add(d.getClipData().getItemAt(j).getUri());else if(d.getData()!=null)uris.add(d.getData());prompt(uris);}
-  @SuppressWarnings("deprecation") private void receive(Intent i){if(i==null)return;if(Intent.ACTION_SEND.equals(i.getAction())&&"text/plain".equals(i.getType())){CharSequence shared=i.getCharSequenceExtra(Intent.EXTRA_TEXT);String link=shared==null?"":shared.toString().trim();if(!https(link)||link.matches(".*\\s+.*")){java.util.regex.Matcher m=android.util.Patterns.WEB_URL.matcher(link);link="";while(m.find()){String candidate=m.group();if(https(candidate)){link=candidate;break;}}}if(https(link))browser(link);else toast("Partage une adresse HTTPS de chapitre.");return;}List<Uri> list=new ArrayList<>();if(Intent.ACTION_SEND.equals(i.getAction())){Uri u=i.getParcelableExtra(Intent.EXTRA_STREAM);if(u!=null)list.add(u);}else if(Intent.ACTION_SEND_MULTIPLE.equals(i.getAction())){ArrayList<Uri> v=i.getParcelableArrayListExtra(Intent.EXTRA_STREAM);if(v!=null)list.addAll(v);}if(!list.isEmpty())listenShared(list);else if(Intent.ACTION_SEND.equals(i.getAction())||Intent.ACTION_SEND_MULTIPLE.equals(i.getAction()))toast("Aucune page partagée par cette application.");}
+  @SuppressWarnings("deprecation") private void receive(Intent i){if(i==null)return;if(Intent.ACTION_SEND.equals(i.getAction())&&"text/plain".equals(i.getType())){CharSequence shared=i.getCharSequenceExtra(Intent.EXTRA_TEXT);String link=shared==null?"":shared.toString().trim();if(link.startsWith("{")){receiveTranscript(link);return;}if(!https(link)||link.matches(".*\\s+.*")){java.util.regex.Matcher m=android.util.Patterns.WEB_URL.matcher(link);link="";while(m.find()){String candidate=m.group();if(https(candidate)){link=candidate;break;}}}if(https(link))browser(link);else toast("Partage une adresse HTTPS de chapitre.");return;}List<Uri> list=new ArrayList<>();if(Intent.ACTION_SEND.equals(i.getAction())){Uri u=i.getParcelableExtra(Intent.EXTRA_STREAM);if(u!=null)list.add(u);}else if(Intent.ACTION_SEND_MULTIPLE.equals(i.getAction())){ArrayList<Uri> v=i.getParcelableArrayListExtra(Intent.EXTRA_STREAM);if(v!=null)list.addAll(v);}if(!list.isEmpty())listenShared(list);else if(Intent.ACTION_SEND.equals(i.getAction())||Intent.ACTION_SEND_MULTIPLE.equals(i.getAction()))toast("Aucune page partagée par cette application.");}
+  // A versioned, text-only handoff from an authorized browser extension.
+  private void receiveTranscript(String raw){
+    if(busy){toast("Une conversion est déjà en cours.");return;}
+    try{
+      if(raw.length()>2000000)throw new IOException("Chapitre trop volumineux");
+      JSONObject j=new JSONObject(raw);
+      if(!"mangavoice.chapter.v1".equals(j.optString("format")))throw new IOException("Format de chapitre inconnu");
+      String title=j.optString("title","Chapitre web").trim();if(title.isEmpty())title="Chapitre web";if(title.length()>160)title=title.substring(0,160);
+      final String name=title;
+      JSONArray arr=j.getJSONArray("lines");
+      if(arr.length()<1||arr.length()>10000)throw new IOException("Nombre de passages invalide");
+      List<Library.Line> lines=new ArrayList<>();int previous=0;
+      for(int k=0;k<arr.length();k++){
+        JSONObject item=arr.getJSONObject(k);int page=item.getInt("page");
+        String content=item.getString("text").trim(),speaker=item.optString("speaker","Narrateur").trim(),emotion=item.optString("emotion","neutre").trim();
+        if(page<1||page>300||page<previous||content.isEmpty()||content.length()>3500||speaker.length()>120||emotion.length()>80)throw new IOException("Passage "+(k+1)+" invalide ou hors ordre");
+        previous=page;lines.add(new Library.Line(speaker.isEmpty()?"Narrateur":speaker,content,emotion,page));
+      }
+      new AlertDialog.Builder(this).setTitle("Écouter · "+name).setMessage(lines.size()+" passages analysés, jusqu'à la page "+previous+". Le texte sera enregistré sur ton téléphone. Continue seulement si tu es autorisé à traiter ce chapitre.").setPositiveButton("Écouter",(d,w)->{
+        if(busy)return;busy=true;status.setText("Enregistrement du chapitre…");
+        String id=UUID.randomUUID().toString();
+        worker.execute(()->{try{Library.save(this,id,name,lines);runOnUiThread(()->{done("Chapitre prêt · "+lines.size()+" passages");refresh();if(!isFinishing()&&!isDestroyed())play(id);});}catch(Exception e){runOnUiThread(()->done("Enregistrement impossible"));}});
+      }).setNegativeButton("Annuler",null).show();
+    }catch(Exception e){toast("Chapitre non importé : "+(e.getMessage()==null?"format invalide":e.getMessage()));}
+  }
   private void listenShared(List<Uri> uris){
     if(busy){toast("Une conversion est déjà en cours.");return;}
     for(Uri u:uris){if(u==null||!"content".equals(u.getScheme())){toast("Pages partagées non accessibles.");return;}}
