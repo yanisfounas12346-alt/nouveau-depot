@@ -32,6 +32,7 @@ public final class GeckoBrowserActivity extends Activity {
     private TextView detection;
     private boolean extensionReady;
     private boolean truncated,capturePending,captureSent,handedOff;
+    private int unresolved,duplicates,stable,revision,captureRevision,expectedByUser;
     private File captureDir;
     private String captureToken,captureUrl,captureTitle;
     private int expected,received;
@@ -131,11 +132,11 @@ public final class GeckoBrowserActivity extends Activity {
                                 return GeckoResult.fromValue((Object)receiveCapture(report));
                             if(!acceptReport(report))return GeckoResult.fromValue((Object)Boolean.FALSE);
                             if(capturePending&&!captureSent){
-                                if(!sameDocument(captureUrl,currentUrl)||expected!=candidates.length()||!allLoaded()){
+                                if(!sameDocument(captureUrl,currentUrl)||captureRevision!=revision||expected!=candidates.length()||!allLoaded()){
                                     abortCapture("Les pages ont changé ; relance la capture.");return GeckoResult.fromValue((Object)Boolean.FALSE);
                                 }
                                 captureSent=true;JSONObject command=new JSONObject();
-                                try{command.put("capture",captureToken);command.put("count",expected);}catch(org.json.JSONException e){abortCapture("Commande invalide");return GeckoResult.fromValue((Object)Boolean.FALSE);}
+                                try{command.put("capture",captureToken);command.put("count",expected);command.put("revision",captureRevision);}catch(org.json.JSONException e){abortCapture("Commande invalide");return GeckoResult.fromValue((Object)Boolean.FALSE);}
                                 return GeckoResult.fromValue((Object)command);
                             }
                             return GeckoResult.fromValue((Object)Boolean.TRUE);
@@ -161,7 +162,7 @@ public final class GeckoBrowserActivity extends Activity {
     }
     private void resetDetection(){
         if(capturePending)abortCapture("Navigation modifiée : capture annulée");
-        candidates=new JSONArray();truncated=false;if(listenButton!=null)listenButton.setEnabled(false);
+        candidates=new JSONArray();truncated=false;unresolved=duplicates=stable=revision=expectedByUser=0;if(listenButton!=null)listenButton.setEnabled(false);
         detection.setText(extensionReady?"Détection : en attente des images…":"Détection : initialisation…");
     }
     private boolean acceptReport(JSONObject report){
@@ -178,23 +179,43 @@ public final class GeckoBrowserActivity extends Activity {
             if(row.optBoolean("loaded"))loaded++;
             safe.put(row);
         }
-        candidates=safe;truncated=report.optBoolean("truncated");
+        int r=report.optInt("revision",0),st=report.optInt("stable",0),u=report.optInt("unresolved",-1),du=report.optInt("duplicates",-1);
+        if(r<1||st<1||st>3||u<0||u>5000||du<0||du>300)return false;
+        candidates=safe;truncated=report.optBoolean("truncated");revision=r;stable=st;unresolved=u;duplicates=du;
         if(!capturePending)listenButton.setEnabled(allLoaded());
         if(!capturePending)detection.setText("Images candidates : "+safe.length()+" · chargées : "+loaded+
-            (report.optBoolean("truncated")?" · limite atteinte":"")+" · chapitre non vérifié");
+            " · "+readinessLabel());
         return true;
     }
+    private String readinessLabel(){
+        if(truncated)return "limite atteinte";
+        if(unresolved>0)return unresolved+" image(s) potentiellement manquante(s)";
+        if(duplicates>0)return duplicates+" doublon(s) à vérifier";
+        if(stable<2)return "stabilisation en cours";
+        if(expectedByUser>0&&expectedByUser!=candidates.length())return "nombre attendu différent : "+expectedByUser;
+        return allLoaded()?"lot stable · totalité non garantie":"images en attente";
+    }
     private boolean allLoaded(){
-        if(truncated||candidates.length()==0)return false;
+        if(truncated||unresolved>0||duplicates>0||stable<2||candidates.length()==0||(expectedByUser>0&&expectedByUser!=candidates.length()))return false;
         for(int i=0;i<candidates.length();i++)if(!candidates.optJSONObject(i).optBoolean("loaded"))return false;
         return true;
     }
     private void requestCapture(){
         if(capturePending){abortCapture("Capture annulée");return;}
         if(!allLoaded())return;
-        new android.app.AlertDialog.Builder(this).setTitle("Écouter "+candidates.length()+" image(s)")
-            .setMessage("Confirme que tu es autorisé à traiter ces images. Seules les images chargées et lisibles par le navigateur seront transférées. OCR local, sans serveur IA. Le chapitre complet n’est pas garanti.")
-            .setPositiveButton("Confirmer et écouter",(d,w)->beginCapture())
+        final int confirmedRevision=revision,confirmedCount=candidates.length();
+        EditText expectedInput=new EditText(this);expectedInput.setInputType(InputType.TYPE_CLASS_NUMBER);
+        expectedInput.setHint("Nombre total de pages (facultatif)");expectedInput.setSingleLine(true);
+        new android.app.AlertDialog.Builder(this).setTitle("Écouter "+confirmedCount+" image(s)")
+            .setMessage("Confirme que tu es autorisé à traiter ces images. Si tu connais le total du chapitre, indique-le pour vérifier les pages manquantes. Sinon, seule la stabilité du lot détecté est contrôlée. OCR local.")
+            .setView(expectedInput)
+            .setPositiveButton("Confirmer et écouter",(d,w)->{
+                if(confirmedRevision!=revision||confirmedCount!=candidates.length()){detection.setText("Le lot a changé : vérifie de nouveau.");return;}
+                String raw=expectedInput.getText().toString().trim();int n=0;
+                try{if(!raw.isEmpty()){n=Integer.parseInt(raw);if(n<1||n>300)throw new NumberFormatException();}}catch(NumberFormatException e){detection.setText("Nombre attendu invalide (1 à 300)");return;}
+                if(n>0&&n!=confirmedCount){detection.setText("Capture refusée : "+confirmedCount+" images détectées sur "+n+" attendues.");return;}
+                expectedByUser=n;beginCapture();
+            })
             .setNegativeButton("Annuler",null).show();
     }
     private void beginCapture(){
@@ -202,7 +223,7 @@ public final class GeckoBrowserActivity extends Activity {
         captureToken=UUID.randomUUID().toString();captureUrl=currentUrl;captureTitle="Chapitre web";
         captureDir=new File(getCacheDir(),"gecko-"+captureToken);
         if(!captureDir.mkdir()){status.setText("Impossible de créer le cache");return;}
-        expected=candidates.length();received=0;captureBytes=0;capturePending=true;captureSent=false;
+        expected=candidates.length();captureRevision=revision;received=0;captureBytes=0;capturePending=true;captureSent=false;
         listenButton.setText("Annuler la capture");listenButton.setEnabled(true);
         detection.setText("Préparation de la capture…");timer.postDelayed(timeout,20000);
     }
@@ -240,7 +261,7 @@ public final class GeckoBrowserActivity extends Activity {
         if(detection!=null)detection.setText(reason);
     }
     private void showPages(){
-        StringBuilder s=new StringBuilder("Images candidates détectées dans l’ordre du document. La présence de toutes les pages du chapitre n’est pas encore vérifiée.\n\n");
+        StringBuilder s=new StringBuilder("État : "+readinessLabel()+"\nUn lot stable n’atteste pas que le chapitre entier est présent. Fais défiler le lecteur normalement pour charger les pages différées.\n\n");
         for(int i=0;i<candidates.length();i++){
             JSONObject p=candidates.optJSONObject(i);
             if(p!=null)s.append(i+1).append(" · ").append(p.optInt("width")).append(" × ").append(p.optInt("height"))

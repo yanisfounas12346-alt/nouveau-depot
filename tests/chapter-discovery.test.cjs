@@ -7,3 +7,15 @@ assert.equal(classify(Array(301).fill(row(800,1200))).pages.length,300);
 assert.equal(classify(Array(301).fill(row(800,1200))).truncated,true);
 assert.equal(classify([row(NaN,1000),row(999999,1000)]).pages.length,0);
 console.log("Chapter candidate classifier: 5 checks passed");
+
+const {readiness}=require("../app/src/main/assets/chapter-discovery/discovery.js");
+const loaded={loaded:true};
+assert.equal(readiness([],false,0,0,2),"empty");
+assert.equal(readiness([loaded],true,0,0,2),"limit");
+assert.equal(readiness([loaded],false,1,0,2),"unresolved");
+assert.equal(readiness([loaded],false,0,1,2),"duplicates");
+assert.equal(readiness([{loaded:false}],false,0,0,2),"pending");
+assert.equal(readiness([loaded],false,0,0,2,2),"count");
+assert.equal(readiness([loaded],false,0,0,1),"unstable");
+assert.equal(readiness([loaded],false,0,0,2,1),"ready");
+console.log("Chapter readiness: 8 checks passed");
