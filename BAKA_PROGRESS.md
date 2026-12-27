@@ -5,6 +5,8 @@
 - `b9038d79f649610e6625a7379772aaea01476bfa` · premier lanceur facultatif et MangaVoice intégré. [CI réussie](https://github.com/yanisfounas12346-alt/nouveau-depot/actions/runs/52097088289).
 - `f13c058b7d54b0f32c3ab2ee9deb81cc8266125b` · recherche accessible, compteur, état vide et clavier masqué. [CI réussie](https://github.com/yanisfounas12346-alt/nouveau-depot/actions/runs/52139713359). Intégré avant alpha02. La recherche du tiroir gère aussi les accents.
 
+- `3995bd8a2f8de6df49fa189c9adade59a53936f6` · [run 52144883845](https://github.com/yanisfounas12346-alt/nouveau-depot/actions/runs/52144883845). Compilation, tests JVM et web, lint, signature et [archive APK](https://github.com/yanisfounas12346-alt/nouveau-depot/actions/runs/52144883845/artifacts/17990855438) réussis. APK extraite et vérifiée, SHA-256 `6c6501174257e7adb871082340408027ff9e29d3ec399f5cc45a7e6a2f6b87e9`. Échec de démarrage avant les tests Android. L’émulateur 37.3.10 ne trouvait pas `baka35.ini`. L’incrément suivant fixe les répertoires du profil et vérifie leur contenu avant le démarrage.
+
 ## Alpha02 · branche baka-os
 
 Le SHA de cet incrément est donné par `git log -1 --format=%H -- BAKA_PROGRESS.md`. Chaque archive CI de cette version inclut le SHA dans `commit.txt` et l’empreinte du binaire. Les contrôles locaux ci-dessous précèdent l’envoi. Consulter la [CI de la branche](https://github.com/yanisfounas12346-alt/nouveau-depot/actions/workflows/baka-os-apk.yml?query=branch%3Abaka-os) pour le résultat distant du même SHA.
