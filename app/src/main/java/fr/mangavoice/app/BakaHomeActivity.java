@@ -87,6 +87,13 @@ public final class BakaHomeActivity extends BakaUi {
 
     @Override public void onBackPressed() { back(); }
 
+    private Button shortcut(String name, int icon, boolean primary, Runnable action) {
+        Button b = button(name, primary, action);
+        b.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0);
+        b.setCompoundDrawablePadding(dp(9));
+        return b;
+    }
+
     private void showHome() {
         if (search != null) getSystemService(InputMethodManager.class)
                 .hideSoftInputFromWindow(search.getWindowToken(), 0);
@@ -101,7 +108,7 @@ public final class BakaHomeActivity extends BakaUi {
         brand.setTypeface(null, Typeface.BOLD);
         brand.setLetterSpacing(0.17f);
         flex(top, brand);
-        top.addView(button("Réglages", false, this::settings));
+        top.addView(shortcut("Réglages", R.drawable.ic_settings, false, this::settings));
         l.addView(top);
         gap(l, 18);
         TextClock clock = new TextClock(this);
@@ -119,31 +126,52 @@ public final class BakaHomeActivity extends BakaUi {
         l.addView(date);
         gap(l, 20);
         Button find = button("Rechercher une application", false, () -> showDrawer(null, "", true));
-        find.setCompoundDrawablesRelativeWithIntrinsicBounds(android.R.drawable.ic_menu_search, 0, 0, 0);
+        find.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0);
         find.setCompoundDrawablePadding(dp(8));
         find.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         l.addView(find);
         gap(l, 16);
-        LinearLayout assistant = column();
+        LinearLayout assistant = row();
+        LinearLayout caption = column();
         GradientDrawable gradient = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{0xff493272, 0xff262244});
+                new int[]{0xff493272, 0xff2e2653, 0xff222044});
         gradient.setCornerRadius(dp(24));
         assistant.setBackground(gradient);
-        assistant.setPadding(dp(20), dp(18), dp(20), dp(18));
+        assistant.setPadding(dp(18), dp(14), dp(14), dp(14));
         TextView title = label("Baka", 26, INK);
         title.setTypeface(null, Typeface.BOLD);
-        assistant.addView(title);
-        assistant.addView(label("Commandes locales · texte et voix", 15, INK));
-        gap(assistant, 12);
-        assistant.addView(label("Ouvrir l’assistant  →", 15, MINT));
+        caption.addView(title);
+        caption.addView(label("Ton assistant local", 15, INK));
+        gap(caption, 12);
+        caption.addView(label("Ouvrir l’assistant  →", 15, MINT));
+        flex(assistant, caption);
+        if (getResources().getConfiguration().screenWidthDp >= 340
+                && getResources().getConfiguration().fontScale < 1.5f) {
+            ImageView mascot = new ImageView(this);
+            mascot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            mascot.setImageResource(R.drawable.baka_assistant);
+            assistant.addView(mascot, dp(106), dp(96));
+        }
+        assistant.setContentDescription("Baka, ouvrir l’assistant local");
         tap(assistant, () -> open(new Intent(this, BakaAssistantActivity.class)));
         l.addView(assistant);
         gap(l, 12);
-        LinearLayout tiles = row();
-        flex(tiles, button("MangaVoice", false, () -> open(new Intent(this, MainActivity.class))));
-        gap(tiles, 10);
-        flex(tiles, button("Documents", false, () -> open(new Intent(this, DocumentsActivity.class))));
-        l.addView(tiles);
+        Button reader = shortcut("MangaVoice", R.drawable.ic_reader, false,
+                () -> open(new Intent(this, MainActivity.class)));
+        Button documents = shortcut("Documents", R.drawable.ic_document, false,
+                () -> open(new Intent(this, DocumentsActivity.class)));
+        if (getResources().getConfiguration().screenWidthDp >= 372
+                && getResources().getConfiguration().fontScale <= 1.1f) {
+            LinearLayout tiles = row();
+            flex(tiles, reader);
+            gap(tiles, 10);
+            flex(tiles, documents);
+            l.addView(tiles);
+        } else {
+            l.addView(reader);
+            gap(l, 10);
+            l.addView(documents);
+        }
         gap(l, 10);
         l.addView(button("Opportunités · calcul de rentabilité", false,
                 () -> open(new Intent(this, OpportunitiesActivity.class))));
@@ -160,7 +188,7 @@ public final class BakaHomeActivity extends BakaUi {
         l.addView(pinned);
         showPinned();
         gap(l, 18);
-        l.addView(button("Toutes les applications", true, () -> showDrawer(null, "", false)));
+        l.addView(shortcut("Toutes les applications", R.drawable.ic_apps, true, () -> showDrawer(null, "", false)));
         if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
             assistant.setAlpha(0.8f);
             assistant.animate().alpha(1).setDuration(180).start();
@@ -196,7 +224,10 @@ public final class BakaHomeActivity extends BakaUi {
         for (int i = 0; i < matches.size(); i += count) {
             LinearLayout strip = row();
             for (int j = i; j < i + count; j++) {
-                if (j >= matches.size()) { flex(strip, new View(this)); continue; }
+                if (j >= matches.size()) {
+                    strip.addView(new Space(this), new LinearLayout.LayoutParams(0, 0, 1));
+                    continue;
+                }
                 Entry e = matches.get(j);
                 TextView v = tile(e, null);
                 tap(v, () -> launch(e));
@@ -226,7 +257,7 @@ public final class BakaHomeActivity extends BakaUi {
         body.addView(l, MATCH_PARENT, MATCH_PARENT);
         LinearLayout nav = row();
         nav.addView(button("‹  Accueil", false, this::showHome));
-        flex(nav, new View(this));
+        nav.addView(new Space(this), new LinearLayout.LayoutParams(0, 0, 1));
         nav.addView(button(editing ? "Terminer" : "Organiser", editing, () -> {
             editing = !editing;
             showDrawer(folder, query, false);

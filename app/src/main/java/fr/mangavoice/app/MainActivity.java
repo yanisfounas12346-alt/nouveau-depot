@@ -23,12 +23,17 @@ public final class MainActivity extends BakaUi {
   private static final int PICK = 20, GECKO_PICK = 21;
   private LinearLayout library;
   private TextView status;
+  private final ChapterQueue queue = ReaderService.queue;
+  private final Runnable queueChanged = this::updateQueue;
+  private List<Library.Entry> chapters = Collections.emptyList();
+  private Button followUp, stop;
   private Button add;
   private ProgressBar progress;
   private final ExecutorService worker = Executors.newSingleThreadExecutor();
   private final Set<String> changingChapters = new HashSet<>();
   private volatile boolean cancel;
-  private boolean busy, resumed;
+  private boolean busy, resumed, pendingPlay;
+  private long playbackRevision;
   private int libraryVersion;
 
   @Override public void onCreate(Bundle b) {
@@ -36,9 +41,18 @@ public final class MainActivity extends BakaUi {
     build();
     if (b == null) receive(getIntent());
   }
-  @Override protected void onPause() { resumed = false; super.onPause(); }
+  @Override protected void onPause() {
+    resumed = false;
+    queue.detach(queueChanged);
+    super.onPause();
+  }
   @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); receive(i); }
-  @Override protected void onResume() { super.onResume(); resumed = true; refresh(); }
+  @Override protected void onResume() {
+    super.onResume();
+    resumed = true;
+    queue.observe(queueChanged);
+    refresh();
+  }
 
   private void build() {
     LinearLayout root = page("MangaVoice");
@@ -77,6 +91,12 @@ public final class MainActivity extends BakaUi {
       flex(controls, b);
     }
     root.addView(controls);
+    gap(root, 6);
+    followUp = button("Choisir le chapitre suivant", false, this::chooseNext);
+    followUp.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    root.addView(followUp);
+    stop = button("Arrêter la lecture", false, () -> control(ReaderService.STOP));
+    root.addView(stop);
     gap(root, 22);
     root.addView(label("MA BIBLIOTHÈQUE", 13, ACCENT));
     gap(root, 10);
@@ -161,9 +181,22 @@ public final class MainActivity extends BakaUi {
         previous=page;lines.add(new Library.Line(speaker.isEmpty()?"Narrateur":speaker,content,emotion,page));
       }
       new AlertDialog.Builder(this).setTitle("Écouter · "+name).setMessage(lines.size()+" passages analysés, jusqu'à la page "+previous+". Le texte sera enregistré sur ton téléphone. Continue seulement si tu es autorisé à traiter ce chapitre.").setPositiveButton("Écouter",(d,w)->{
-        if(busy)return;busy=true;status.setText("Enregistrement du chapitre…");
+        if (busy) return;
+        beginImport(true);
+        status.setText("Enregistrement du chapitre…");
         String id=UUID.randomUUID().toString();
-        worker.execute(()->{try{Library.save(this,id,name,lines);runOnUiThread(()->{done("Chapitre prêt · "+lines.size()+" passages");refresh();if(resumed&&!isFinishing()&&!isDestroyed())play(id);});}catch(Exception e){runOnUiThread(()->done("Enregistrement impossible"));}});
+        worker.execute(() -> {
+          try {
+            if (cancel) {
+              runOnUiThread(() -> done("Enregistrement annulé"));
+              return;
+            }
+            Library.save(this, id, name, lines);
+            runOnUiThread(() -> saved(id, "Chapitre prêt · " + lines.size() + " passages"));
+          } catch (Exception e) {
+            runOnUiThread(() -> done("Enregistrement impossible"));
+          }
+        });
       }).setNegativeButton("Annuler",null).show();
     }catch(Exception e){toast("Chapitre non importé : "+(e.getMessage()==null?"format invalide":e.getMessage()));}
   }
@@ -307,12 +340,26 @@ public final class MainActivity extends BakaUi {
     }
     return list;
   }
+  private void beginImport(boolean autoplay) {
+    busy = true;
+    cancel = false;
+    pendingPlay = autoplay;
+    playbackRevision = queue.revision();
+    add.setText("Annuler");
+  }
+
+  private void saved(String id, String message) {
+    boolean start = pendingPlay && !cancel && resumed && !isFinishing() && !isDestroyed()
+        && playbackRevision == queue.revision();
+    done(cancel ? "Chapitre enregistré avant l’annulation" : message);
+    refresh();
+    if (start) play(id);
+  }
+
   private void convert(List<Uri> uris, String name, boolean autoplay, File capture, int count,
                        String endpoint, String model) {
     if (busy) return;
-    busy = true;
-    cancel = false;
-    add.setText("Annuler");
+    beginImport(autoplay);
     progress.setVisibility(View.VISIBLE);
     progress.setIndeterminate(true);
     status.setText("Import des pages…");
@@ -379,11 +426,7 @@ public final class MainActivity extends BakaUi {
         String message = "Chapitre prêt · " + lines.size() + " passages"
             + (fallback > 0 ? " · OCR seul sur " + fallback + " page(s)" : "")
             + (empty > 0 ? " · " + empty + " page(s) sans texte détecté" : "");
-        runOnUiThread(() -> {
-          done(message);
-          refresh();
-          if (autoplay && !cancel && resumed && !isFinishing() && !isDestroyed()) play(id);
-        });
+        runOnUiThread(() -> saved(id, message));
       } catch (Exception e) {
         runOnUiThread(() -> done("Import interrompu · " +
             (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage())));
@@ -396,6 +439,7 @@ public final class MainActivity extends BakaUi {
   }
   private void done(String message) {
     busy = false;
+    pendingPlay = false;
     add.setText("Importer un chapitre");
     status.setText(message);
     progress.setVisibility(View.GONE);
@@ -422,11 +466,54 @@ public final class MainActivity extends BakaUi {
       }
       runOnUiThread(() -> {
         if (version != libraryVersion || isDestroyed() || isFinishing()) return;
+        chapters = entries;
+        updateQueue();
         library.removeAllViews();
         if (entries.isEmpty()) library.addView(label("Aucun chapitre pour le moment.", 15, SOFT));
         for (Library.Entry entry : entries) showEntry(entry);
       });
     });
+  }
+
+  private void updateQueue() {
+    boolean active = !queue.current().isEmpty();
+    stop.setVisibility(active ? View.VISIBLE : View.GONE);
+    followUp.setVisibility(active ? View.VISIBLE : View.GONE);
+    if (!active) return;
+    if (queue.next().isEmpty()) {
+      followUp.setText("Choisir le chapitre suivant");
+      return;
+    }
+    String title = "chapitre suivant";
+    for (Library.Entry entry : chapters) {
+      if (entry.id.equals(queue.next())) { title = entry.title; break; }
+    }
+    followUp.setText("Annuler l’enchaînement · " + title);
+  }
+
+  private void chooseNext() {
+    if (!queue.next().isEmpty()) {
+      queue.cancel();
+      return;
+    }
+    long revision = queue.revision();
+    List<Library.Entry> choices = new ArrayList<>();
+    List<String> labels = new ArrayList<>();
+    for (Library.Entry entry : chapters) {
+      if (entry.count < 1 || entry.id.equals(queue.current()) || changingChapters.contains(entry.id)) continue;
+      choices.add(entry);
+      int saved = getSharedPreferences("progress", 0).getInt(entry.id, 0);
+      int pos = Math.max(0, Math.min(entry.count - 1, saved));
+      labels.add(entry.title + " · reprise " + (pos + 1) + " / " + entry.count);
+    }
+    if (choices.isEmpty()) { toast("Importe un autre chapitre pour enchaîner."); return; }
+    new AlertDialog.Builder(this).setTitle("Enchaîner une fois hors ligne")
+        .setItems(labels.toArray(new String[0]), (d, index) -> {
+          Library.Entry entry = choices.get(index);
+          if (chapters.stream().noneMatch(item -> item.id.equals(entry.id) && item.count > 0)
+              || changingChapters.contains(entry.id)
+              || !queue.choose(revision, entry.id)) toast("La lecture ou la bibliothèque a changé.");
+        }).setNegativeButton("Annuler", null).show();
   }
 
   private void showEntry(Library.Entry entry) {
@@ -528,13 +615,15 @@ public final class MainActivity extends BakaUi {
 
   private boolean beginChange(String id) {
     if (!changingChapters.add(id)) return false;
-    if (id.equals(ReaderService.currentId)) stopService(new Intent(this, ReaderService.class));
+    if (id.equals(queue.current())) stopService(new Intent(this, ReaderService.class));
+    queue.remove(id);
     return true;
   }
 
   private void finishChange(String id, String message) {
     // A previous PLAY request may have reached the service after the confirmation.
-    if (id.equals(ReaderService.currentId)) stopService(new Intent(this, ReaderService.class));
+    if (id.equals(queue.current())) stopService(new Intent(this, ReaderService.class));
+    queue.remove(id);
     changingChapters.remove(id);
     if (isDestroyed() || isFinishing()) return;
     toast(message);
@@ -543,6 +632,7 @@ public final class MainActivity extends BakaUi {
 
   private void play(String id) {
     if (changingChapters.contains(id)) { toast("Modification en cours."); return; }
+    pendingPlay = false;
     try {
       startForegroundService(new Intent(this,ReaderService.class).setAction(ReaderService.PLAY).putExtra("id",id));
     } catch (IllegalStateException | SecurityException e) {
@@ -550,7 +640,9 @@ public final class MainActivity extends BakaUi {
     }
   }
   private void control(String action) {
-    if (ReaderService.currentId.isEmpty()) { toast("Sélectionne un chapitre"); return; }
+    pendingPlay = false;
+    if (queue.current().isEmpty()) { toast("Sélectionne un chapitre"); return; }
+    if (ReaderService.STOP.equals(action)) queue.cancel();
     try { startService(new Intent(this,ReaderService.class).setAction(action)); }
     catch (IllegalStateException | SecurityException e) { toast("Commande audio indisponible."); }
   }

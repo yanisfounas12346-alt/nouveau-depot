@@ -2,6 +2,7 @@ package fr.mangavoice.app;
 
 import android.Manifest;
 import android.app.AlertDialog;
+import android.app.KeyguardManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
@@ -44,7 +45,8 @@ public final class BakaAssistantActivity extends BakaUi {
     private LinearLayout feed;
     private TextView mode, status;
     private EditText input;
-    private Button send, dictate, read;
+    private Button send, dictate, trigger, read;
+    private boolean resumed;
     private String latest = "";
     private boolean generating, waitingPermission, canDictate;
     private TextView answer;
@@ -101,12 +103,14 @@ public final class BakaAssistantActivity extends BakaUi {
         });
         input.setMinimumHeight(dp(56));
         root.addView(input);
-        dictate = action("Dicter", this::toggleMic, false);
+        dictate = action("Dicter", () -> toggleMic(false), false);
         send = action("Envoyer", () -> {
             if (generating) cancel();
             else submit();
         }, true);
         pair(root, dictate, send);
+        trigger = action("Dire « Baka » puis une demande", () -> toggleMic(true), false);
+        root.addView(trigger);
         status = label("", 15, ACCENT);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         status.setPadding(0, dp(6), 0, dp(6));
@@ -127,7 +131,8 @@ public final class BakaAssistantActivity extends BakaUi {
         status.setText(message);
         boolean recording = speech.listening();
         dictate.setText(recording ? "Couper le micro" : "Dicter");
-        dictate.setEnabled(!generating && !waitingPermission && canDictate);
+        dictate.setEnabled(recording || (!generating && !waitingPermission && canDictate));
+        trigger.setEnabled(!recording && !generating && !waitingPermission && canDictate);
         send.setEnabled(!recording && !waitingPermission);
         input.setEnabled(!recording && !generating && !waitingPermission);
         send.setText(generating ? "Annuler" : "Envoyer");
@@ -142,6 +147,7 @@ public final class BakaAssistantActivity extends BakaUi {
 
     @Override protected void onResume() {
         super.onResume();
+        resumed = true;
         canDictate = speech.available();
         mode.setText((conversation.available() ? "Modèle local et commandes" : "Commandes locales sans IA")
                 + (canDictate ? "" : "\nDictée locale indisponible sur cet appareil"));
@@ -280,24 +286,42 @@ public final class BakaAssistantActivity extends BakaUi {
                 }).setNegativeButton("Annuler", null).show();
     }
 
-    private void toggleMic() {
+    private void toggleMic(boolean requirePrefix) {
         if (speech.listening()) {
             speech.stop("Micro coupé.");
             return;
         }
         speech.stop("");
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            speech.dictate();
+        boolean granted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+        if (granted && !requirePrefix) {
+            beginDictation(false);
             return;
         }
-        new AlertDialog.Builder(this).setTitle("Dicter avec le micro ?")
-                .setMessage("Android transcrit une phrase sur l’appareil. Vérifie ensuite le texte avant " +
-                        "d’envoyer. Tu peux couper le micro et retirer l’autorisation dans les réglages Android.")
-                .setPositiveButton("Continuer", (d, w) -> {
-                    waitingPermission = true;
-                    updateStatus("");
-                    requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, MIC_PERMISSION);
+        String explanation = requirePrefix
+                ? "Dis par exemple « Baka, quelle heure est-il ? ». Android transcrit une seule phrase " +
+                  "sur l’appareil, pendant 30 secondes maximum. Le micro s’arrête si tu quittes cet écran. " +
+                  "Seule une demande commençant par « Baka » sera proposée pour relecture avant envoi."
+                : "Android transcrit une phrase sur l’appareil. Vérifie ensuite le texte avant " +
+                  "d’envoyer. Tu peux couper le micro et retirer l’autorisation dans les réglages Android.";
+        new AlertDialog.Builder(this).setTitle(requirePrefix ? "Écouter une phrase avec « Baka » ?" : "Dicter avec le micro ?")
+                .setMessage(explanation)
+                .setPositiveButton(granted ? "Écouter une fois" : "Continuer", (d, w) -> {
+                    if (granted) {
+                        beginDictation(true);
+                    } else {
+                        waitingPermission = true;
+                        updateStatus("");
+                        requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, MIC_PERMISSION);
+                    }
                 }).setNegativeButton("Annuler", null).show();
+    }
+
+    private void beginDictation(boolean requirePrefix) {
+        if (!resumed || isFinishing() || isDestroyed() || getSystemService(KeyguardManager.class).isDeviceLocked()) {
+            updateStatus("Reviens dans Baka après avoir déverrouillé le téléphone.");
+            return;
+        }
+        speech.dictate(requirePrefix);
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
@@ -305,7 +329,7 @@ public final class BakaAssistantActivity extends BakaUi {
         if (code != MIC_PERMISSION || !waitingPermission) return;
         waitingPermission = false;
         if (results.length == 1 && results[0] == PackageManager.PERMISSION_GRANTED) {
-            updateStatus("Micro autorisé. Touche Dicter pour commencer.");
+            updateStatus("Micro autorisé. Choisis une dictée pour commencer.");
         } else {
             updateStatus("Micro non autorisé. Utilise le clavier ou accorde l’accès dans les réglages Android.");
         }
@@ -317,6 +341,7 @@ public final class BakaAssistantActivity extends BakaUi {
     }
 
     @Override protected void onPause() {
+        resumed = false;
         if (speech.listening() || speech.reading()) speech.stop("");
         super.onPause();
     }

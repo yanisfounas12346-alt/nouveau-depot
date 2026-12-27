@@ -31,6 +31,7 @@ public class HomeIntegrationTest {
                 if (!loaded.get()) SystemClock.sleep(80);
             } while (!loaded.get() && SystemClock.elapsedRealtime() < deadline);
             assertTrue("Aucune activité LAUNCHER dans le profil de test", loaded.get());
+            onView(isAssignableFrom(GridView.class)).check(matches(isDisplayed()));
             String hint = "Rechercher une application";
             onView(withHint(hint)).perform(replaceText("introuvable-21993587"), closeSoftKeyboard());
             onView(withText("Aucun résultat")).check(matches(isDisplayed()));

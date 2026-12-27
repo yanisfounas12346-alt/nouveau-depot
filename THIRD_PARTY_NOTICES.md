@@ -18,7 +18,7 @@ Google indique que l’analyse des images et le résultat de l’OCR restent sur
 
 ### AndroidX ExifInterface
 
-Google et contributeurs AndroidX, `androidx.exifinterface:exifinterface:1.4.1`, Apache 2.0. Le module Documents utilise l’orientation EXIF pour les photos importées. [Versions et sources](https://developer.android.com/jetpack/androidx/releases/exifinterface).
+Google et contributeurs AndroidX, `androidx.exifinterface:exifinterface:1.4.2`, Apache 2.0. Le module Documents utilise l’orientation EXIF pour les photos importées. [Versions et sources](https://developer.android.com/jetpack/androidx/releases/exifinterface).
 
 ### LiteRT-LM
 

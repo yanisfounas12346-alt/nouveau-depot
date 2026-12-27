@@ -26,6 +26,7 @@ final class BakaSpeech {
     private final Consumer<String> transcription;
     private final Handler main = new Handler(Looper.getMainLooper());
     private SpeechRecognizer mic;
+    private BakaDictation dictation;
     private TextToSpeech speaker;
     private int generation;
 
@@ -50,6 +51,10 @@ final class BakaSpeech {
     void stop(String message) {
         generation++;
         main.removeCallbacksAndMessages(null);
+        if (dictation != null) {
+            dictation.cancel();
+            dictation = null;
+        }
         if (mic != null) {
             SpeechRecognizer previous = mic;
             mic = null;
@@ -66,7 +71,7 @@ final class BakaSpeech {
         status.accept(message);
     }
 
-    void dictate() {
+    void dictate(boolean requirePrefix) {
         stop("");
         if (Build.VERSION.SDK_INT < 31 || !available()) {
             status.accept("Dictée locale indisponible. Utilise le clavier.");
@@ -76,7 +81,8 @@ final class BakaSpeech {
             status.accept("Micro non autorisé. Le clavier reste disponible.");
             return;
         }
-        int id = generation;
+        BakaDictation session = new BakaDictation(requirePrefix);
+        dictation = session;
         try {
             mic = SpeechRecognizer.createOnDeviceSpeechRecognizer(activity);
             mic.setRecognitionListener(new RecognitionListener() {
@@ -87,24 +93,25 @@ final class BakaSpeech {
                 @Override public void onPartialResults(Bundle partial) {}
                 @Override public void onEvent(int type, Bundle params) {}
                 @Override public void onEndOfSpeech() {
-                    if (generation == id) status.accept("Fin de dictée · transcription locale…");
+                    if (session.active()) status.accept("Fin de dictée · transcription locale…");
                 }
                 @Override public void onResults(Bundle result) {
-                    if (generation != id) return;
+                    if (!session.active()) return;
                     ArrayList<String> values = result == null ? null :
                             result.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                    if (values == null || values.isEmpty() || values.get(0) == null ||
-                            values.get(0).trim().isEmpty()) {
-                        stop("Aucun mot reconnu. Réessaie ou utilise le clavier.");
-                    } else if (values.get(0).length() > BakaCommand.MAX_INPUT) {
+                    String phrase = session.take(values == null || values.isEmpty() ? null : values.get(0));
+                    if (phrase.isEmpty()) {
+                        stop(requirePrefix ? "Dis « Baka » puis ta demande dans la même phrase."
+                                : "Aucun mot reconnu. Réessaie ou utilise le clavier.");
+                    } else if (phrase.length() > BakaCommand.MAX_INPUT) {
                         stop("Dictée trop longue. Essaie une phrase plus courte.");
                     } else {
                         stop("Vérifie le texte avant d’envoyer.");
-                        transcription.accept(values.get(0));
+                        transcription.accept(phrase);
                     }
                 }
                 @Override public void onError(int error) {
-                    if (generation != id) return;
+                    if (!session.active()) return;
                     stop(error == SpeechRecognizer.ERROR_NO_MATCH ||
                             error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
                             ? "Aucun mot reconnu. Réessaie ou utilise le clavier."
@@ -116,10 +123,11 @@ final class BakaSpeech {
                     .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fr-FR")
                     .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
                     .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
-            status.accept("Micro actif · dicte une phrase.");
+            status.accept(requirePrefix ? "Micro actif · dis « Baka » puis ta demande · 30 s maximum."
+                    : "Micro actif · dicte une phrase.");
             mic.startListening(request);
             main.postDelayed(() -> {
-                if (generation == id) stop("Dictée terminée. Réessaie ou utilise le clavier.");
+                if (session.active()) stop("Dictée terminée. Réessaie ou utilise le clavier.");
             }, 30000);
         } catch (RuntimeException e) {
             stop("Impossible d’activer la dictée locale.");

@@ -45,15 +45,34 @@ resolve_home() {
 original=$(resolve_home)
 echo "Accueil initial $original"
 [[ "$original" == */* && "$original" != android/* && "$original" != fr.baka.os/* ]]
-gradle --no-daemon :app:connectedDebugAndroidTest
+tests=0
+gradle --no-daemon :app:connectedDebugAndroidTest || tests=$?
 # Gradle removes the test installation. Check the actual archived APK and both HOME choices.
+wait_for_home() {
+  local expected=$1
+  for _ in {1..15}; do
+    if [[ "$(resolve_home)" == "$expected" ]]; then
+      echo "Accueil confirmé $expected"
+      return
+    fi
+    sleep 1
+  done
+  echo "Accueil incorrect, attendu $expected, obtenu $(resolve_home)" >&2
+  return 1
+}
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-adb shell cmd package set-home-activity fr.baka.os/fr.mangavoice.app.BakaHomeActivity
+home=fr.baka.os/fr.mangavoice.app.BakaHomeActivity
+adb shell cmd package set-home-activity "$home"
+wait_for_home "$home"
 adb shell input keyevent KEYCODE_HOME
 sleep 3
-[[ "$(resolve_home)" == fr.baka.os/* ]]
 adb shell dumpsys activity activities | grep -E 'ResumedActivity.*fr.baka.os/|topResumedActivity.*fr.baka.os/'
 adb exec-out screencap -p > home.png
+test -s home.png
 adb shell cmd package set-home-activity "$original"
+wait_for_home "$original"
 adb shell input keyevent KEYCODE_HOME
-[[ "$(resolve_home)" == "$original" ]]
+sleep 2
+adb shell dumpsys activity activities | grep -E 'ResumedActivity|topResumedActivity' | grep -F "${original%%/*}/"
+# Preserve any instrumentation failure even if both launcher switches succeeded.
+exit "$tests"

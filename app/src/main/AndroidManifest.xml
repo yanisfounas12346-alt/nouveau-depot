@@ -14,7 +14,7 @@
     </queries>
     <application android:theme="@style/AppTheme" android:label="Baka OS"
         android:icon="@drawable/baka_icon" android:allowBackup="false"
-        android:dataExtractionRules="@xml/private_data"
+        android:fullBackupContent="false" android:dataExtractionRules="@xml/private_data"
         android:usesCleartextTraffic="false" android:supportsRtl="true">
         <activity android:name=".BakaHomeActivity" android:exported="true"
             android:launchMode="singleTask" android:windowSoftInputMode="adjustResize">

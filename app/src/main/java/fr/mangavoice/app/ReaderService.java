@@ -14,13 +14,13 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import org.json.JSONObject;
 
-/** Single chapter, one utterance at a time. Never fall back to a network voice. */
+/** One utterance at a time, with an optional offline follow-up. Never fall back to a network voice. */
 public class ReaderService extends Service {
     static final String PLAY="play", PAUSE="pause", NEXT="next", PREV="prev", STOP="stop", RESUME="resume";
     private static final String CHANNEL = "manga_playback";
     private static final int NOTIFICATION = 11;
     // The activity and service share the app process. Never persist an active session across death.
-    static volatile String currentId = "";
+    static final ChapterQueue queue = new ChapterQueue();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService storage = Executors.newSingleThreadExecutor();
     private Future<?> loading;
@@ -82,7 +82,12 @@ public class ReaderService extends Service {
                     if (!playing || !token().equals(utterance)) return;
                     index++;
                     if (index < lines.size()) { save(); speak(); }
-                    else { index = 0; stopPlayback(); }
+                    else {
+                        index = 0;
+                        String next = queue.complete(id);
+                        if (next.isEmpty()) stopPlayback();
+                        else prepare(next);
+                    }
                 });
             }
             @Override public void onError(String utterance) {
@@ -98,7 +103,7 @@ public class ReaderService extends Service {
         String action = intent == null ? null : intent.getAction();
         if (PLAY.equals(action)) {
             prepare(intent.getStringExtra("id"));
-        } else if (STOP.equals(action) || currentId.isEmpty()) stopPlayback();
+        } else if (STOP.equals(action) || queue.current().isEmpty()) stopPlayback();
         else if (PAUSE.equals(action)) pause();
         else if (RESUME.equals(action)) resume();
         else if (NEXT.equals(action)) skip(1);
@@ -112,7 +117,7 @@ public class ReaderService extends Service {
             error("Chapitre introuvable");
             return;
         }
-        currentId = requested;
+        queue.start(requested);
         playWhenReady = true;
         update();
         int version = loadVersion;
@@ -149,7 +154,8 @@ public class ReaderService extends Service {
         if (loading != null) loading.cancel(true);
         loading = null;
         pause(false);
-        currentId = id = "";
+        queue.stop();
+        id = "";
         name = "MangaVoice";
         lines = Collections.emptyList();
     }

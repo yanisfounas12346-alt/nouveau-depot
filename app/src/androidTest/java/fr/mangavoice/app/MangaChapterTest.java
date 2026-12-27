@@ -61,6 +61,17 @@ public class MangaChapterTest {
                 assertEquals(i / 2 + 1, saved.get(i).page);
                 assertTrue(saved.get(i).text, saved.get(i).text.toLowerCase(Locale.FRANCE).contains(words[i]));
             }
+            Library.Line original = saved.get(0);
+            Library.Line edited = new Library.Line("Sacha", "La nuit tombe.", "joie", 1);
+            Library.replace(app, id, 0, original, edited);
+            Library.Line first = Library.lines(Library.read(app, id)).get(0);
+            assertEquals("Sacha", first.speaker);
+            assertEquals("joie", first.emotion);
+            assertEquals(1, first.page);
+            assertThrows(IOException.class, () -> Library.replace(app, id, 0, original, edited));
+            app.getSharedPreferences("progress", 0).edit().putInt(id, 1).apply();
+            assertTrue(Library.remove(app, id));
+            assertFalse(app.getSharedPreferences("progress", 0).contains(id));
         } finally {
             new File(Library.root(app), id + ".json").delete();
             File[] files = dir.listFiles();
