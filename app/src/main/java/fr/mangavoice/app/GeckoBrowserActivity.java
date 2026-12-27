@@ -2,7 +2,6 @@ package fr.mangavoice.app;
 
 import android.app.Activity;
 import android.os.Bundle;
-import android.net.Uri;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.inputmethod.InputMethodManager;
@@ -15,6 +14,8 @@ import org.json.JSONObject;
 import org.json.JSONArray;
 import java.io.*;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import android.util.Base64;
 import android.graphics.BitmapFactory;
 import android.content.Intent;
@@ -30,7 +31,8 @@ public final class GeckoBrowserActivity extends Activity {
     private TextView status;
     private ProgressBar progress;
     private TextView detection;
-    private boolean extensionReady;
+    private boolean extensionReady, writing;
+    private final ExecutorService files = Executors.newSingleThreadExecutor();
     private boolean truncated,capturePending,captureSent,handedOff;
     private int unresolved,duplicates,stable,revision,captureRevision,expectedByUser;
     private File captureDir;
@@ -45,13 +47,7 @@ public final class GeckoBrowserActivity extends Activity {
     private String currentUrl = "";
     private static final int BG=0xff10121b, TEXT=0xfff3f1fc;
 
-    static boolean isHttps(String value) {
-        try {
-            java.net.URI u = new java.net.URI(value);
-            return "https".equalsIgnoreCase(u.getScheme()) && u.getHost()!=null
-                    && u.getUserInfo()==null;
-        } catch (Exception e) { return false; }
-    }
+    private static boolean isHttps(String value) { return ChapterPages.https(value); }
 
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private Button button(String text, Runnable action) {
@@ -64,7 +60,7 @@ public final class GeckoBrowserActivity extends Activity {
         LinearLayout root=new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(BG);
         if(android.os.Build.VERSION.SDK_INT>=35) root.setOnApplyWindowInsetsListener((v,i)->{
-            android.graphics.Insets a=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+            android.graphics.Insets a=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
             v.setPadding(a.left,a.top,a.right,a.bottom);return i;
         });
         LinearLayout bar=new LinearLayout(this);
@@ -94,7 +90,7 @@ public final class GeckoBrowserActivity extends Activity {
 
         try {
             if(runtime==null)runtime=GeckoRuntime.create(getApplicationContext());
-            session=new GeckoSession();
+            session=new GeckoSession(new GeckoSessionSettings.Builder().usePrivateMode(true).build());
             session.setContentDelegate(new GeckoSession.ContentDelegate(){});
             session.setNavigationDelegate(new GeckoSession.NavigationDelegate(){
                 @Override public void onCanGoBack(GeckoSession s,boolean allowed){canGoBack=allowed;}
@@ -121,15 +117,19 @@ public final class GeckoBrowserActivity extends Activity {
             String initial=saved==null?getIntent().getStringExtra("url"):saved.getString("url");
             runtime.getWebExtensionController()
                 .ensureBuiltIn("resource://android/assets/chapter-discovery/","discovery@mangavoice.local")
+                .then(extension -> extension.metaData.allowedInPrivateBrowsing
+                        ? GeckoResult.fromValue(extension)
+                        : runtime.getWebExtensionController().setAllowedInPrivateBrowsing(extension,true))
                 .accept(extension -> {
                     if(isDestroyed()||session==null||!session.isOpen())return;
                     session.getWebExtensionController().setMessageDelegate(extension,new WebExtension.MessageDelegate(){
                         @Override public GeckoResult<Object> onMessage(String app,Object message,WebExtension.MessageSender sender){
-                            if(!"mangavoice".equals(app)||sender.session!=session
+                            if(!"mangavoice".equals(app)||sender.session!=session||!sender.isTopLevel()
+                                ||sender.environmentType!=WebExtension.MessageSender.ENV_TYPE_CONTENT_SCRIPT
                                 ||!sameDocument(sender.url,currentUrl)||!(message instanceof JSONObject))return null;
                             JSONObject report=(JSONObject)message;
                             if("capture-page-v1".equals(report.optString("type"))||"capture-end-v1".equals(report.optString("type"))||"capture-error-v1".equals(report.optString("type")))
-                                return GeckoResult.fromValue((Object)receiveCapture(report));
+                                return receiveCapture(report);
                             if(!acceptReport(report))return GeckoResult.fromValue((Object)Boolean.FALSE);
                             if(capturePending&&!captureSent){
                                 if(!sameDocument(captureUrl,currentUrl)||captureRevision!=revision||expected!=candidates.length()||!allLoaded()){
@@ -204,13 +204,14 @@ public final class GeckoBrowserActivity extends Activity {
         if(capturePending){abortCapture("Capture annulée");return;}
         if(!allLoaded())return;
         final int confirmedRevision=revision,confirmedCount=candidates.length();
+        final String confirmedUrl=currentUrl;
         EditText expectedInput=new EditText(this);expectedInput.setInputType(InputType.TYPE_CLASS_NUMBER);
         expectedInput.setHint("Nombre total de pages (facultatif)");expectedInput.setSingleLine(true);
         new android.app.AlertDialog.Builder(this).setTitle("Écouter "+confirmedCount+" image(s)")
             .setMessage("Confirme que tu es autorisé à traiter ces images. Si tu connais le total du chapitre, indique-le pour vérifier les pages manquantes. Sinon, seule la stabilité du lot détecté est contrôlée. OCR local.")
             .setView(expectedInput)
             .setPositiveButton("Confirmer et écouter",(d,w)->{
-                if(confirmedRevision!=revision||confirmedCount!=candidates.length()){detection.setText("Le lot a changé : vérifie de nouveau.");return;}
+                if(!confirmedUrl.equals(currentUrl)||confirmedRevision!=revision||confirmedCount!=candidates.length()){detection.setText("Le lot a changé : vérifie de nouveau.");return;}
                 String raw=expectedInput.getText().toString().trim();int n=0;
                 try{if(!raw.isEmpty()){n=Integer.parseInt(raw);if(n<1||n>300)throw new NumberFormatException();}}catch(NumberFormatException e){detection.setText("Nombre attendu invalide (1 à 300)");return;}
                 if(n>0&&n!=confirmedCount){detection.setText("Capture refusée : "+confirmedCount+" images détectées sur "+n+" attendues.");return;}
@@ -227,35 +228,84 @@ public final class GeckoBrowserActivity extends Activity {
         listenButton.setText("Annuler la capture");listenButton.setEnabled(true);
         detection.setText("Préparation de la capture…");timer.postDelayed(timeout,20000);
     }
-    private boolean receiveCapture(JSONObject msg){
-        if(!capturePending||!captureSent||!captureToken.equals(msg.optString("token"))||!sameDocument(captureUrl,currentUrl)||!sameDocument(msg.optString("url"),captureUrl))return false;
+    private static GeckoResult<Object> ack(boolean ok) {
+        return GeckoResult.fromValue((Object) ok);
+    }
+
+    private GeckoResult<Object> receiveCapture(JSONObject msg){
+        if(!capturePending||!captureSent||!captureToken.equals(msg.optString("token"))||!sameDocument(captureUrl,currentUrl)||!sameDocument(msg.optString("url"),captureUrl))return ack(false);
         String type=msg.optString("type");
-        if("capture-error-v1".equals(type)){abortCapture("Image non lisible ou modifiée : capture interrompue");return false;}
+        if("capture-error-v1".equals(type)){abortCapture("Image non lisible ou modifiée : capture interrompue");return ack(false);}
         if("capture-end-v1".equals(type)){
-            if(received!=expected){abortCapture("Capture incomplète");return false;}
+            if(received!=expected){abortCapture("Capture incomplète");return ack(false);}
             timer.removeCallbacks(timeout);capturePending=false;handedOff=true;
             String title=msg.optString("title","Chapitre web").trim();
             if(title.length()>160)title=title.substring(0,160);
             setResult(RESULT_OK,new Intent().putExtra("capture",captureToken).putExtra("count",expected).putExtra("title",title.isEmpty()?captureTitle:title));
-            finish();return true;
+            finish();return ack(true);
         }
-        try{
-            int index=msg.optInt("index");
-            String encoded=msg.optString("jpeg");
-            if(index!=received+1||index>expected||encoded.length()==0||encoded.length()>5592408)throw new IOException("Message invalide");
-            byte[] data=Base64.decode(encoded,Base64.DEFAULT);
-            if(data.length<4||data.length>4*1024*1024||captureBytes+data.length>100L*1024*1024)throw new IOException("Limite de taille");
-            BitmapFactory.Options options=new BitmapFactory.Options();options.inJustDecodeBounds=true;
-            BitmapFactory.decodeByteArray(data,0,data.length,options);
-            if(!"image/jpeg".equals(options.outMimeType)||options.outWidth<1||options.outHeight<1||options.outWidth>2600||options.outHeight>2600)throw new IOException("Image invalide");
-            try(FileOutputStream out=new FileOutputStream(new File(captureDir,index+".jpg"))){out.write(data);}
-            captureBytes+=data.length;received++;detection.setText("Capture : "+received+" / "+expected);
-            timer.removeCallbacks(timeout);timer.postDelayed(timeout,20000);return true;
-        }catch(Exception e){abortCapture("Capture interrompue : image invalide ou trop volumineuse");return false;}
+        int index = msg.optInt("index");
+        String encoded = msg.optString("jpeg");
+        if (writing || index != received + 1 || index > expected || encoded.isEmpty() || encoded.length() > 5592408) {
+            abortCapture("Page invalide ou hors ordre");
+            return ack(false);
+        }
+
+        // JS waits for each acknowledgment. Keep JPEG decoding and file writes off the UI thread.
+        writing = true;
+        String token = captureToken;
+        File destination = new File(captureDir, index + ".jpg");
+        long remaining = 100L * 1024 * 1024 - captureBytes;
+        GeckoResult<Object> result = new GeckoResult<>();
+        files.execute(() -> {
+            int length;
+            try {
+                length = writeJpeg(encoded, destination, remaining);
+            } catch (IOException | IllegalArgumentException e) {
+                length = 0;
+            }
+            int bytes = length;
+            timer.post(() -> {
+                if (!capturePending || !token.equals(captureToken)) {
+                    result.complete(false);
+                    return;
+                }
+                writing = false;
+                if (bytes == 0) {
+                    abortCapture("Image invalide, trop volumineuse ou espace insuffisant.");
+                    result.complete(false);
+                    return;
+                }
+                captureBytes += bytes;
+                received++;
+                detection.setText("Capture · " + received + " / " + expected);
+                timer.removeCallbacks(timeout);
+                timer.postDelayed(timeout,20000);
+                result.complete(true);
+            });
+        });
+        return result;
     }
+
+    private static int writeJpeg(String encoded, File destination, long remaining) throws IOException {
+        byte[] data = Base64.decode(encoded,Base64.DEFAULT);
+        if (data.length < 4 || data.length > 4*1024*1024 || data.length > remaining)
+            throw new IOException("Limite de taille");
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(data,0,data.length,options);
+        if (!"image/jpeg".equals(options.outMimeType) || options.outWidth < 1 || options.outHeight < 1
+                || options.outWidth > 2600 || options.outHeight > 2600)
+            throw new IOException("Image invalide");
+        try (FileOutputStream out = new FileOutputStream(destination)) { out.write(data); }
+        return data.length;
+    }
+
     private void abortCapture(String reason){
         timer.removeCallbacks(timeout);capturePending=false;captureSent=false;
-        if(captureDir!=null&&!handedOff){File[] files=captureDir.listFiles();if(files!=null)for(File f:files)f.delete();captureDir.delete();}
+        writing = false;
+        File discarded = captureDir;
+        if (discarded != null && !handedOff) files.execute(() -> MainActivity.deleteCapture(discarded));
         captureDir=null;captureToken=null;
         if(listenButton!=null){listenButton.setText("Écouter les pages chargées");listenButton.setEnabled(allLoaded());}
         if(detection!=null)detection.setText(reason);
@@ -276,13 +326,14 @@ public final class GeckoBrowserActivity extends Activity {
         address.clearFocus();
         InputMethodManager keyboard=(InputMethodManager)getSystemService(Context.INPUT_METHOD_SERVICE);
         if(keyboard!=null)keyboard.hideSoftInputFromWindow(address.getWindowToken(),0);
-        currentUrl=url;session.loadUri(url);
+        resetDetection();currentUrl=url;session.loadUri(url);
     }
     private void back(){if(session!=null&&canGoBack)session.goBack();else finish();}
     @Override public void onBackPressed(){back();}
     @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putString("url",currentUrl);}
     @Override protected void onDestroy(){
         timer.removeCallbacks(timeout);if(capturePending)abortCapture("Capture annulée");
+        files.shutdown();
         if(gecko!=null&&session!=null){gecko.releaseSession();if(session.isOpen())session.close();}
         super.onDestroy();
     }

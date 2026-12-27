@@ -1,19 +1,14 @@
 package fr.mangavoice.app;
-import android.Manifest;
 import android.app.*;
 import android.content.*;
-import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.*;
-import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.*;
 import android.provider.OpenableColumns;
 import android.view.*;
 import android.widget.*;
-import android.webkit.*;
-import java.net.HttpURLConnection;
-import java.net.URL;
+import com.google.android.gms.tasks.Task;
 import com.google.android.gms.tasks.Tasks;
 import com.google.mlkit.vision.common.InputImage;
 import com.google.mlkit.vision.text.*;
@@ -21,74 +16,132 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 import java.io.*;
 import java.util.*;
 import java.util.concurrent.*;
-import java.util.zip.*;
 import org.json.*;
-public class MainActivity extends Activity {
-  private static final int PICK=20, GECKO_PICK=21; private final int BG=0xff10121b,CARD=0xff1d2130,TEXT=0xfff3f1fc,MUTED=0xffaaaec4,ACCENT=0xffb6a1ff;
-  private LinearLayout root,library;private TextView status;private Button add;private ProgressBar progress;private final ExecutorService worker=Executors.newSingleThreadExecutor();private volatile boolean busy=false,cancel=false;private String active="";
-  @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);build();if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},30);if(b==null)receive(getIntent());}
-  @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);receive(i);}
-  @Override protected void onResume(){super.onResume();if(library!=null)refresh();}
-  private int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
-  private GradientDrawable bg(int color,int r){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(r));return d;}
-  private TextView text(String s,int size,int color){TextView v=new TextView(this);v.setText(s);v.setTextSize(size);v.setTextColor(color);return v;}
-  private LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
-  private Button button(String s,Runnable action,boolean primary){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextSize(15);b.setTextColor(primary?BG:TEXT);b.setBackground(bg(primary?ACCENT:CARD,14));b.setPadding(dp(13),dp(10),dp(13),dp(10));b.setOnClickListener(v->action.run());return b;}
-  private void gap(LinearLayout l,int n){View v=new View(this);l.addView(v,new LinearLayout.LayoutParams(1,dp(n)));}
-  private void build(){ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(BG);root=column();root.setPadding(dp(20),dp(20),dp(20),dp(24));scroll.addView(root);setContentView(scroll);
-    if(Build.VERSION.SDK_INT>=35)root.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets a=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(dp(20)+a.left,dp(20)+a.top,dp(20)+a.right,dp(24)+a.bottom);return insets;});
-    TextView title=text("MANGA / VOICE",30,TEXT);title.setTypeface(null,Typeface.BOLD);root.addView(title);root.addView(text("Tes chapitres, à écouter.",16,MUTED));gap(root,22);
-    LinearLayout panel=column();panel.setPadding(dp(16),dp(16),dp(16),dp(16));panel.setBackground(bg(CARD,20));panel.addView(text("NOUVEAU CHAPITRE",12,ACCENT));gap(panel,8);panel.addView(text("Partage des pages depuis ton lecteur vers MangaVoice.",18,TEXT));gap(panel,6);panel.addView(text("Écoute directe depuis le menu Partager Android si le lecteur transmet les images. OCR français local, narration IA optionnelle.",14,MUTED));gap(panel,14);add=button("+ Importer un chapitre",()->{if(busy){cancel=true;status.setText("Annulation demandée…");}else pick();},true);panel.addView(add);gap(panel,10);panel.addView(button("Navigateur Firefox (test)",()->openGecko(""),true));gap(panel,8);panel.addView(button("Ancien navigateur",()->browser(""),false));gap(panel,10);status=text("Prêt",14,MUTED);panel.addView(status);progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setVisibility(View.GONE);panel.addView(progress);root.addView(panel);gap(root,14);root.addView(button("Paramètres · voix et IA locale",this::settings,false));gap(root,18);
-    LinearLayout controls=new LinearLayout(this);for(String[] a:new String[][]{{"◀","prev"},{"Pause","pause"},{"Lire","resume"},{"▶","next"}}){Button b=button(a[0],()->control(a[1]),false);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(48),1);p.setMargins(0,0,dp(4),0);controls.addView(b,p);}root.addView(controls);gap(root,18);TextView header=text("MA BIBLIOTHÈQUE",13,ACCENT);root.addView(header);gap(root,8);library=column();root.addView(library);refresh();}
+import fr.mangavoice.app.ChapterPages.Page;
 
-  private static boolean https(String value){try{URL u=new URL(value);return "https".equalsIgnoreCase(u.getProtocol())&&u.getHost()!=null&&!u.getHost().isEmpty()&&u.getUserInfo()==null;}catch(Exception e){return false;}}
+public final class MainActivity extends BakaUi {
+  private static final int PICK = 20, GECKO_PICK = 21;
+  private LinearLayout library;
+  private TextView status;
+  private Button add;
+  private ProgressBar progress;
+  private final ExecutorService worker = Executors.newSingleThreadExecutor();
+  private final Set<String> changingChapters = new HashSet<>();
+  private volatile boolean cancel;
+  private boolean busy, resumed;
+  private int libraryVersion;
+
+  @Override public void onCreate(Bundle b) {
+    super.onCreate(b);
+    build();
+    if (b == null) receive(getIntent());
+  }
+  @Override protected void onPause() { resumed = false; super.onPause(); }
+  @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); receive(i); }
+  @Override protected void onResume() { super.onResume(); resumed = true; refresh(); }
+
+  private void build() {
+    LinearLayout root = page("MangaVoice");
+    root.addView(label("Tes chapitres à écouter", 20, INK));
+    gap(root, 6);
+    root.addView(label("Importe des images, un CBZ ou un ZIP. Le téléphone extrait le texte "
+        + "et le lit avec une voix française hors ligne.", 15, SOFT));
+    gap(root, 16);
+    add = button("Importer un chapitre", true, () -> {
+      if (busy) {
+        cancel = true;
+        status.setText("Annulation demandée…");
+      } else pick();
+    });
+    root.addView(add);
+    gap(root, 8);
+    root.addView(button("Navigateur Firefox (test)", false, () -> openGecko("")));
+    gap(root, 8);
+    root.addView(button("Voix et serveur facultatif", false, this::settings));
+    gap(root, 10);
+    status = label("Prêt", 14, MINT);
+    status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    root.addView(status);
+    progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+    progress.setVisibility(View.GONE);
+    root.addView(progress);
+    gap(root, 12);
+    LinearLayout controls = row();
+    String[][] actions = {{"◀", ReaderService.PREV, "Passage précédent"}, {"Pause", ReaderService.PAUSE},
+        {"Lire", ReaderService.RESUME}, {"▶", ReaderService.NEXT, "Passage suivant"}};
+    for (String[] action : actions) {
+      Button b = button(action[0], false, () -> control(action[1]));
+      if (action.length == 3) b.setContentDescription(action[2]);
+      b.setPadding(dp(2),dp(10),dp(2),dp(10));
+      if (controls.getChildCount() != 0) gap(controls, 5);
+      flex(controls, b);
+    }
+    root.addView(controls);
+    gap(root, 22);
+    root.addView(label("MA BIBLIOTHÈQUE", 13, ACCENT));
+    gap(root, 10);
+    library = column();
+    root.addView(library);
+  }
+
   private void openGecko(String initial){
     if(busy){toast("Une conversion est déjà en cours.");return;}
     startActivityForResult(new Intent(this,GeckoBrowserActivity.class).putExtra("url",initial),GECKO_PICK);
   }
-  private void browser(String initial){
-    if(busy){toast("Une conversion est déjà en cours.");return;}
-    Dialog d=new Dialog(this);LinearLayout body=column();body.setBackgroundColor(BG);
-    EditText address=new EditText(this);address.setSingleLine(true);address.setTextColor(TEXT);address.setHintTextColor(MUTED);address.setHint("Adresse HTTPS du chapitre");address.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);address.setText(initial);body.addView(address);
-    TextView webStatus=text("Saisis ou partage une adresse de chapitre HTTPS.",13,MUTED);webStatus.setPadding(dp(8),dp(4),dp(8),dp(4));body.addView(webStatus);
-    WebView web=new WebView(this);WebSettings ws=web.getSettings();ws.setJavaScriptEnabled(true);ws.setDomStorageEnabled(true);ws.setAllowFileAccess(false);ws.setAllowContentAccess(false);ws.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);ws.setJavaScriptCanOpenWindowsAutomatically(false);ws.setSupportMultipleWindows(false);
-    web.setWebViewClient(new WebViewClient(){
-      @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request){return !https(request.getUrl().toString());}
-      private boolean mainError=false;
-      @Override public void onPageStarted(WebView view,String url,Bitmap favicon){mainError=false;webStatus.setText("Chargement…");}
-      @Override public void onReceivedError(WebView view,WebResourceRequest request,WebResourceError error){if(request.isForMainFrame()){mainError=true;webStatus.setText("Page inaccessible : "+error.getDescription()+" ("+error.getErrorCode()+")");}}
-      @Override public void onReceivedHttpError(WebView view,WebResourceRequest request,WebResourceResponse response){if(request.isForMainFrame()){mainError=true;webStatus.setText("Page refusée : HTTP "+response.getStatusCode());}}
-      @Override public void onPageFinished(WebView view,String url){address.setText(url);if(!mainError)webStatus.setText("Page ouverte. Sélectionne le chapitre puis prépare l'écoute.");}
-    
-    });
-    LinearLayout bar=new LinearLayout(this);bar.addView(button("Retour",()->{if(web.canGoBack())web.goBack();else d.dismiss();},false),new LinearLayout.LayoutParams(0,dp(48),1));bar.addView(button("Ouvrir",()->{String url=address.getText().toString().trim();if(https(url))web.loadUrl(url);else toast("Adresse HTTPS nécessaire");},false),new LinearLayout.LayoutParams(0,dp(48),1));body.addView(bar);
-    body.addView(web,new LinearLayout.LayoutParams(-1,0,1));
-    body.addView(button("Préparer le chapitre hors ligne",()->{
-      String pageUrl=web.getUrl();if(!https(pageUrl)){toast("Ouvre un chapitre HTTPS.");return;}
-      String script="JSON.stringify(Array.from(document.images).filter(i=>i.complete&&i.naturalWidth>=350&&i.naturalHeight>=450&&i.getClientRects().length>0).map(i=>i.currentSrc||i.src))";
-      web.evaluateJavascript(script,raw->{
-        if(!d.isShowing()||!Objects.equals(pageUrl,web.getUrl()))return;
-        try{Object decoded=new JSONTokener(raw).nextValue();if(!(decoded instanceof String))throw new IOException("Page non disponible");JSONArray found=new JSONArray((String)decoded);LinkedHashSet<String> unique=new LinkedHashSet<>();for(int j=0;j<found.length();j++){String u=found.optString(j);if(https(u))unique.add(u);}
-          if(unique.isEmpty()){toast("Aucune page chargée détectée. Ouvre le chapitre complet.");return;}
-          if(unique.size()>300){toast("Limite : 300 images par chapitre.");return;}
-          List<Uri> links=new ArrayList<>();for(String u:unique)links.add(Uri.parse(u));String title=web.getTitle();if(title==null||title.trim().isEmpty())title="Chapitre web";if(title.length()>160)title=title.substring(0,160);final String name=title;
-          boolean ai=getSharedPreferences("settings",0).getBoolean("ai",false);
-          new AlertDialog.Builder(this).setTitle("Préparer "+links.size()+" pages").setMessage("Vérifie que ce nombre correspond au chapitre entier. Continue uniquement si tu es autorisé à enregistrer et analyser ces pages. "+(ai?"Les images seront envoyées à ton serveur IA configuré.":"Le texte sera conservé localement pour l'écoute hors connexion.")+" Aucun contournement des restrictions d'accès.").setPositiveButton("Préparer et écouter",(x,y)->{d.dismiss();convert(links,name,true,true);}).setNegativeButton("Annuler",null).show();
-        }catch(Exception e){toast("Impossible de détecter les pages de ce lecteur.");}
-      });
-    },true));d.setContentView(body);d.setOnDismissListener(x->{web.stopLoading();web.destroy();});d.show();if(d.getWindow()!=null)d.getWindow().setLayout(-1,-1);if(https(initial))web.loadUrl(initial);
-  }
-  private List<Page> remotePages(List<Uri> urls,File dir)throws Exception{
-    List<Page> all=new ArrayList<>();long total=0;
-    for(Uri uri:urls){if(cancel)throw new IOException("Annulé");String address=uri.toString();if(!https(address))throw new IOException("Image HTTPS requise");HttpURLConnection c=(HttpURLConnection)new URL(address).openConnection();c.setConnectTimeout(10000);c.setReadTimeout(20000);c.setInstanceFollowRedirects(false);c.setRequestProperty("Accept","image/*");
-      try{if(c.getResponseCode()!=200)throw new IOException("Image inaccessible : HTTP "+c.getResponseCode());String type=c.getContentType();if(type==null||!type.toLowerCase(Locale.ROOT).startsWith("image/"))throw new IOException("Réponse non image");File f=new File(dir,"p"+all.size());long remaining=300L*1024*1024-total;if(remaining<=0)throw new IOException("Limite : 300 Mo");try(InputStream in=c.getInputStream()){copy(in,f,Math.min(32L*1024*1024,remaining));}total+=f.length();all.add(new Page(f,"page "+(all.size()+1)));int n=all.size();runOnUiThread(()->status.setText("Préparation "+n+" / "+urls.size()));
-      }finally{c.disconnect();}
-    }return all;
+  private void pick() {
+    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
+    i.setType("*/*");
+    i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*","application/zip",
+        "application/vnd.comicbook+zip","application/x-cbz","application/octet-stream"});
+    i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+    try { startActivityForResult(i, PICK); }
+    catch (ActivityNotFoundException e) { toast("Sélecteur de fichiers indisponible."); }
   }
 
-  private void pick(){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("*/*");i.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/*","application/zip","application/vnd.comicbook+zip","application/octet-stream"});i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);startActivityForResult(i,PICK);}
-  @Override protected void onActivityResult(int r,int c,Intent d){super.onActivityResult(r,c,d);if(r==GECKO_PICK){if(c==RESULT_OK&&d!=null)convertGecko(d);return;}if(r!=PICK||c!=RESULT_OK||d==null)return;List<Uri> uris=new ArrayList<>();if(d.getClipData()!=null)for(int j=0;j<d.getClipData().getItemCount();j++)uris.add(d.getClipData().getItemAt(j).getUri());else if(d.getData()!=null)uris.add(d.getData());prompt(uris);}
-  @SuppressWarnings("deprecation") private void receive(Intent i){if(i==null)return;if(Intent.ACTION_SEND.equals(i.getAction())&&"text/plain".equals(i.getType())){CharSequence shared=i.getCharSequenceExtra(Intent.EXTRA_TEXT);String link=shared==null?"":shared.toString().trim();if(link.startsWith("{")){receiveTranscript(link);return;}if(!https(link)||link.matches(".*\\s+.*")){java.util.regex.Matcher m=android.util.Patterns.WEB_URL.matcher(link);link="";while(m.find()){String candidate=m.group();if(https(candidate)){link=candidate;break;}}}if(https(link))browser(link);else toast("Partage une adresse HTTPS de chapitre.");return;}List<Uri> list=new ArrayList<>();if(Intent.ACTION_SEND.equals(i.getAction())){Uri u=i.getParcelableExtra(Intent.EXTRA_STREAM);if(u!=null)list.add(u);}else if(Intent.ACTION_SEND_MULTIPLE.equals(i.getAction())){ArrayList<Uri> v=i.getParcelableArrayListExtra(Intent.EXTRA_STREAM);if(v!=null)list.addAll(v);}if(!list.isEmpty())listenShared(list);else if(Intent.ACTION_SEND.equals(i.getAction())||Intent.ACTION_SEND_MULTIPLE.equals(i.getAction()))toast("Aucune page partagée par cette application.");}
+  @Override protected void onActivityResult(int request, int code, Intent data) {
+    super.onActivityResult(request, code, data);
+    if (code != RESULT_OK || data == null) return;
+    if (request == GECKO_PICK) { convertGecko(data); return; }
+    if (request != PICK) return;
+    List<Uri> uris = new ArrayList<>();
+    ClipData clip = data.getClipData();
+    if (clip == null) uris.add(data.getData());
+    else for (int j = 0; j < clip.getItemCount(); j++) uris.add(clip.getItemAt(j).getUri());
+    prompt(uris, false);
+  }
+
+  @SuppressWarnings("deprecation") private void receive(Intent i) {
+    if (i == null || busy) return;
+    boolean single = Intent.ACTION_SEND.equals(i.getAction());
+    if (!single && !Intent.ACTION_SEND_MULTIPLE.equals(i.getAction())) return;
+    try {
+      if (single && "text/plain".equals(i.getType())) {
+        CharSequence shared = i.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        String link = shared == null ? "" : shared.toString().trim();
+        if (link.startsWith("{")) { receiveTranscript(link); return; }
+        if (!ChapterPages.https(link)) {
+          java.util.regex.Matcher m = android.util.Patterns.WEB_URL.matcher(link);
+          link = "";
+          while (m.find()) if (ChapterPages.https(m.group())) { link = m.group(); break; }
+        }
+        if (link.isEmpty()) { toast("Partage une adresse HTTPS de chapitre."); return; }
+        String target = link;
+        new AlertDialog.Builder(this).setTitle("Ouvrir cette adresse dans Firefox ?")
+            .setMessage(target).setNegativeButton("Annuler", null)
+            .setPositiveButton("Ouvrir", (d,w) -> openGecko(target)).show();
+        return;
+      }
+      if (i.getType() == null || !i.getType().startsWith("image/")) {
+        toast("Format de partage inconnu."); return;
+      }
+      if (single) {
+        Uri uri = i.getParcelableExtra(Intent.EXTRA_STREAM);
+        prompt(Collections.singletonList(uri), true);
+      } else {
+        prompt(i.getParcelableArrayListExtra(Intent.EXTRA_STREAM), true);
+      }
+    } catch (RuntimeException e) { toast("Partage non lisible."); }
+  }
   // A versioned, text-only handoff from an authorized browser extension.
   private void receiveTranscript(String raw){
     if(busy){toast("Une conversion est déjà en cours.");return;}
@@ -110,37 +163,138 @@ public class MainActivity extends Activity {
       new AlertDialog.Builder(this).setTitle("Écouter · "+name).setMessage(lines.size()+" passages analysés, jusqu'à la page "+previous+". Le texte sera enregistré sur ton téléphone. Continue seulement si tu es autorisé à traiter ce chapitre.").setPositiveButton("Écouter",(d,w)->{
         if(busy)return;busy=true;status.setText("Enregistrement du chapitre…");
         String id=UUID.randomUUID().toString();
-        worker.execute(()->{try{Library.save(this,id,name,lines);runOnUiThread(()->{done("Chapitre prêt · "+lines.size()+" passages");refresh();if(!isFinishing()&&!isDestroyed())play(id);});}catch(Exception e){runOnUiThread(()->done("Enregistrement impossible"));}});
+        worker.execute(()->{try{Library.save(this,id,name,lines);runOnUiThread(()->{done("Chapitre prêt · "+lines.size()+" passages");refresh();if(resumed&&!isFinishing()&&!isDestroyed())play(id);});}catch(Exception e){runOnUiThread(()->done("Enregistrement impossible"));}});
       }).setNegativeButton("Annuler",null).show();
     }catch(Exception e){toast("Chapitre non importé : "+(e.getMessage()==null?"format invalide":e.getMessage()));}
   }
-  private void listenShared(List<Uri> uris){
-    if(busy){toast("Une conversion est déjà en cours.");return;}
-    for(Uri u:uris){if(u==null||!"content".equals(u.getScheme())){toast("Pages partagées non accessibles.");return;}}
-    String name=uris.size()==1?filename(uris.get(0)).replaceFirst("\\.[^.]+$",""):"Chapitre partagé";
-    boolean ai=getSharedPreferences("settings",0).getBoolean("ai",false);
-    new AlertDialog.Builder(this).setTitle("Écouter ce chapitre").setMessage(ai?"Les pages partagées seront analysées par ton serveur IA configuré. Continue seulement si tu es autorisé à les traiter.":"Les pages partagées seront analysées sur ton téléphone et la lecture commencera automatiquement. Continue seulement si tu es autorisé à les traiter.").setPositiveButton("Écouter",(d,w)->convert(uris,name,true)).setNegativeButton("Annuler",null).show();
-  }
   private String filename(Uri u){try(Cursor c=getContentResolver().query(u,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst()&&!c.isNull(0))return c.getString(0);}catch(Exception ignored){}return "page";}
-  private void prompt(List<Uri> uris){if(uris.isEmpty()||busy)return;EditText e=new EditText(this);e.setSingleLine(true);e.setText(uris.size()==1?filename(uris.get(0)).replaceFirst("\\.[^.]+$",""):"Nouveau chapitre");boolean ai=getSharedPreferences("settings",0).getBoolean("ai",false);new AlertDialog.Builder(this).setTitle("Nom du chapitre").setMessage(ai?"Les images et le texte seront envoyés au serveur IA configuré. Importe uniquement des pages que tu es autorisé à traiter.":"Les images restent sur ton téléphone. Lecture des bulles, sans description automatique des scènes.").setView(e).setPositiveButton("Convertir",(d,w)->convert(uris,e.getText().toString().trim())).setNegativeButton("Annuler",null).show();}
-  private void settings(){SharedPreferences p=getSharedPreferences("settings",0);LinearLayout l=column();l.setPadding(dp(20),dp(10),dp(20),dp(10));Switch ai=new Switch(this);ai.setText("Narration IA via serveur personnel");ai.setChecked(p.getBoolean("ai",false));l.addView(ai);l.addView(text("Adresse complète OpenAI-compatible (LM Studio / Ollama). Utilise HTTPS ou ton réseau local de confiance.",13,MUTED));EditText url=new EditText(this);url.setSingleLine(true);url.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);url.setText(p.getString("endpoint","http://192.168.1.10:1234/v1/chat/completions"));l.addView(url);EditText model=new EditText(this);model.setSingleLine(true);model.setHint("Identifiant du modèle multimodal");model.setText(p.getString("model",""));l.addView(model);l.addView(text("Vitesse de lecture",14,TEXT));SeekBar speed=new SeekBar(this);speed.setMax(12);speed.setProgress(Math.round((p.getFloat("speed",1f)-0.6f)*10));l.addView(speed);l.addView(text("Les voix sont celles du moteur Android. Installe des voix françaises hors ligne dans les paramètres système.",13,MUTED));l.addView(button("Paramètres de synthèse vocale",()->{try{startActivity(new Intent("com.android.settings.TTS_SETTINGS"));}catch(Exception e){toast("Ouvre les paramètres de synthèse vocale Android.");}},false));ScrollView s=new ScrollView(this);s.addView(l);new AlertDialog.Builder(this).setTitle("Réglages").setView(s).setPositiveButton("Enregistrer",(d,w)->{p.edit().putBoolean("ai",ai.isChecked()).putString("endpoint",url.getText().toString().trim()).putString("model",model.getText().toString().trim()).putFloat("speed",0.6f+speed.getProgress()/10f).apply();}).setNegativeButton("Annuler",null).show();}
-  private static class Page {final File f;final String name;Page(File f,String n){this.f=f;name=n;}}
-  private static int natural(String a,String b){String[] x=a.toLowerCase(Locale.ROOT).split("(?<=\\D)(?=\\d)|(?<=\\d)(?=\\D)"),y=b.toLowerCase(Locale.ROOT).split("(?<=\\D)(?=\\d)|(?<=\\d)(?=\\D)");for(int i=0;i<Math.min(x.length,y.length);i++){int c;if(x[i].matches("\\d+")&&y[i].matches("\\d+"))c=new java.math.BigInteger(x[i]).compareTo(new java.math.BigInteger(y[i]));else c=x[i].compareTo(y[i]);if(c!=0)return c;}return Integer.compare(x.length,y.length);}
-  private void copy(InputStream in,File f,long max)throws IOException{try(OutputStream o=new FileOutputStream(f)){byte[] b=new byte[65536];long total=0;int n;while((n=in.read(b))!=-1){if(cancel)throw new IOException("Annulé");total+=n;if(total>max)throw new IOException("Fichier trop volumineux");o.write(b,0,n);}}}
-  private List<Page> pages(List<Uri> uris,File dir)throws Exception{List<Page> all=new ArrayList<>();long bytes=0;for(Uri u:uris){String n=filename(u),lower=n.toLowerCase(Locale.ROOT);if(lower.endsWith(".cbz")||lower.endsWith(".zip")){try(InputStream in=getContentResolver().openInputStream(u);ZipInputStream zip=new ZipInputStream(in)){ZipEntry entry;while((entry=zip.getNextEntry())!=null){String en=entry.getName();if(!entry.isDirectory()&&en.toLowerCase(Locale.ROOT).matches(".*\\.(png|jpe?g|webp|bmp)$")&&!en.contains("__MACOSX")){File f=new File(dir,"p"+all.size());copy(zip,f,32L*1024*1024);all.add(new Page(f,en));bytes+=f.length();}zip.closeEntry();if(all.size()>300||bytes>300L*1024*1024)throw new IOException("Limite : 300 pages / 300 Mo");}}}else{File f=new File(dir,"p"+all.size());try(InputStream in=getContentResolver().openInputStream(u)){copy(in,f,32L*1024*1024);}all.add(new Page(f,n));bytes+=f.length();}if(all.size()>300||bytes>300L*1024*1024)throw new IOException("Limite : 300 pages / 300 Mo");}all.sort((a,b)->natural(a.name,b.name));return all;}
+  private void prompt(List<Uri> uris, boolean autoplay) {
+    if (busy) return;
+    if (uris == null || uris.isEmpty() || uris.size() > ChapterPages.LIMIT) {
+      toast("Sélectionne entre 1 et 300 fichiers."); return;
+    }
+    for (Uri uri : uris) {
+      if (uri == null || !"content".equals(uri.getScheme()) || uri.getAuthority() == null) {
+        toast("Page non accessible."); return;
+      }
+    }
+    if (new HashSet<>(uris).size() != uris.size()) { toast("Page sélectionnée deux fois."); return; }
+    LinearLayout group = column();
+    group.setPadding(dp(20), 0, dp(20), 0);
+    EditText title = new EditText(this);
+    title.setHint("Nom du chapitre");
+    title.setSingleLine(true);
+    title.setFilters(new android.text.InputFilter[]{ new android.text.InputFilter.LengthFilter(160) });
+    // Do not query another app's content provider before confirmation.
+    title.setText(autoplay ? "Chapitre partagé" : "Nouveau chapitre");
+    group.addView(title);
+    SharedPreferences p = getSharedPreferences("settings", 0);
+    String endpoint = p.getString("endpoint", "");
+    String model = p.getString("model", "");
+    CheckBox server = new CheckBox(this);
+    if (ChapterPages.endpoint(endpoint) && !model.isEmpty()) {
+      server.setText("Envoyer les pages, le texte et le contexte à " + endpoint
+          + " pour la narration de ce chapitre");
+      group.addView(server);
+    }
+    ScrollView scroll = new ScrollView(this);
+    scroll.addView(group);
+    new AlertDialog.Builder(this).setTitle("Importer " + uris.size() + " fichier(s)")
+        .setMessage("Autorisation requise pour traiter ces pages. Par défaut, le téléphone extrait "
+            + "et conserve le texte localement. Les copies temporaires des images sont supprimées.")
+        .setView(scroll).setNegativeButton("Annuler", null)
+        .setPositiveButton(autoplay ? "Importer et écouter" : "Importer", (d,w) ->
+            convert(uris, title.getText().toString().trim(), autoplay, null, 0,
+                server.isChecked() ? endpoint : "", model)).show();
+  }
+
+  private void settings() {
+    SharedPreferences p = getSharedPreferences("settings", 0);
+    LinearLayout l = column();
+    l.setPadding(dp(20), dp(10), dp(20), dp(10));
+    l.addView(label("Vitesse de lecture", 14, INK));
+    SeekBar speed = new SeekBar(this);
+    speed.setContentDescription("Vitesse de lecture");
+    speed.setMax(12);
+    speed.setProgress(Math.round((p.getFloat("speed", 1f) - 0.6f) * 10));
+    l.addView(speed);
+    l.addView(label("Installe une voix française hors ligne dans les réglages Android.", 14, SOFT));
+    l.addView(button("Paramètres de synthèse vocale", false, () -> {
+      try { startActivity(new Intent("com.android.settings.TTS_SETTINGS")); }
+      catch (ActivityNotFoundException e) { toast("Ouvre les paramètres de synthèse vocale Android."); }
+    }));
+    gap(l, 16);
+    l.addView(label("Serveur de narration facultatif", 16, INK));
+    l.addView(label("Adresse HTTPS compatible OpenAI. Pour chaque import de fichiers, "
+        + "tu choisis si tu veux envoyer les pages. Vide les deux champs pour oublier le serveur.", 14, SOFT));
+    EditText url = new EditText(this);
+    url.setSingleLine(true);
+    url.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
+    url.setHint("Adresse HTTPS sans identifiants");
+    String saved = p.getString("endpoint", "");
+    if (ChapterPages.endpoint(saved)) url.setText(saved);
+    l.addView(url);
+    EditText model = new EditText(this);
+    model.setSingleLine(true);
+    model.setHint("Identifiant du modèle multimodal");
+    if (ChapterPages.endpoint(saved)) model.setText(p.getString("model",""));
+    l.addView(model);
+    ScrollView scroll = new ScrollView(this);
+    scroll.addView(l);
+    AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Réglages").setView(scroll)
+        .setPositiveButton("Enregistrer", null).setNegativeButton("Annuler", null).show();
+    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+      String address = url.getText().toString().trim(), id = model.getText().toString().trim();
+      if ((!address.isEmpty() || !id.isEmpty()) && (!ChapterPages.endpoint(address) || id.isEmpty())) {
+        url.setError("Adresse HTTPS sans paramètres et nom de modèle requis.");
+        return;
+      }
+      if (busy && (!address.equals(saved) || !id.equals(p.getString("model", "")))) {
+        cancel = true;
+        status.setText("Annulation demandée après changement de serveur…");
+      }
+      p.edit().remove("ai").putString("endpoint", address).putString("model", id)
+          .putFloat("speed", 0.6f + speed.getProgress()/10f).apply();
+      dialog.dismiss();
+    });
+  }
+
+  private List<Page> pages(List<Uri> uris, File dir) throws IOException {
+    ChapterPages input = new ChapterPages(dir, () -> cancel);
+    for (Uri uri : uris) {
+      if (cancel) throw new IOException("Annulé");
+      try (InputStream stream = getContentResolver().openInputStream(uri)) {
+        input.add(stream, filename(uri));
+      }
+    }
+    return input.sorted();
+  }
   private Bitmap bitmap(File f)throws IOException{BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;BitmapFactory.decodeFile(f.getPath(),o);if(o.outWidth<=0||o.outHeight<=0)throw new IOException("Image invalide");int sample=1;while(Math.max(o.outWidth,o.outHeight)/sample>2600)sample*=2;o.inJustDecodeBounds=false;o.inSampleSize=sample;Bitmap b=BitmapFactory.decodeFile(f.getPath(),o);if(b==null)throw new IOException("Image invalide");return b;}
-  private List<Library.Line> ocrLines(Text result,int page){List<Text.TextBlock> blocks=new ArrayList<>(result.getTextBlocks());blocks.sort((a,b)->{Rect x=a.getBoundingBox(),y=b.getBoundingBox();if(x==null||y==null)return x==y?0:x==null?1:-1;int rowX=x.centerY()/120,rowY=y.centerY()/120;if(rowX!=rowY)return Integer.compare(rowX,rowY);return Integer.compare(y.centerX(),x.centerX());});List<Library.Line> list=new ArrayList<>();for(Text.TextBlock block:blocks){String t=block.getText().trim().replace('\n',' ');if(!t.isEmpty())list.add(new Library.Line("Narrateur",t,"neutre",page));}return list;}
-  private void convert(List<Uri> uris,String name){convert(uris,name,false);}
-  private void convert(List<Uri> uris,String name,boolean autoplay){convert(uris,name,autoplay,false);}
+  static List<Library.Line> ocrLines(Text result, int page) {
+    List<DialogueOrder.Block> blocks = new ArrayList<>();
+    for (Text.TextBlock block : result.getTextBlocks()) {
+      Rect box = block.getBoundingBox();
+      blocks.add(new DialogueOrder.Block(block.getText(), box == null ? 0 : box.centerX(),
+          box == null ? Integer.MAX_VALUE : box.centerY(), box == null ? 0 : box.height()));
+    }
+    List<Library.Line> lines = new ArrayList<>();
+    for (String text : DialogueOrder.sort(blocks)) {
+      for (int start = 0; start < text.length(); start += 3500) {
+        String part = text.substring(start, Math.min(start + 3500, text.length()));
+        lines.add(new Library.Line("Narrateur", part, "neutre", page));
+      }
+    }
+    return lines;
+  }
   private void convertGecko(Intent data){
     String id=data.getStringExtra("capture"),name=data.getStringExtra("title");
     int count=data.getIntExtra("count",0);
     if(id==null||!id.matches("[0-9a-f-]{36}")||count<1||count>300){toast("Capture invalide");return;}
     File dir=new File(getCacheDir(),"gecko-"+id);
     if(busy){deleteCapture(dir);return;}
-    convert(java.util.Collections.emptyList(),name==null?"Chapitre web":name,true,false,dir,count);
+    convert(java.util.Collections.emptyList(),name==null?"Chapitre web":name,true,dir,count,"","");
   }
-  private static void deleteCapture(File dir){
+  static void deleteCapture(File dir){
     File[] files=dir.listFiles();if(files!=null)for(File f:files)f.delete();dir.delete();
   }
   private List<Page> capturedPages(File dir,int count)throws IOException{
@@ -153,14 +307,253 @@ public class MainActivity extends Activity {
     }
     return list;
   }
-  private void convert(List<Uri> uris,String name,boolean autoplay,boolean remote){convert(uris,name,autoplay,remote,null,0);}
-  private void convert(List<Uri> uris,String name,boolean autoplay,boolean remote,File capture,int count){if(busy)return;busy=true;cancel=false;add.setText("Annuler");progress.setVisibility(View.VISIBLE);progress.setIndeterminate(true);status.setText("Import des pages…");SharedPreferences p=getSharedPreferences("settings",0);boolean ai=capture==null&&p.getBoolean("ai",false);String endpoint=p.getString("endpoint",""),model=p.getString("model","");String chapter=name.isEmpty()?"Chapitre":name;worker.execute(()->{File dir=new File(getCacheDir(),"import-"+UUID.randomUUID());dir.mkdirs();TextRecognizer recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);try{List<Page> pages=capture!=null?capturedPages(capture,count):remote?remotePages(uris,dir):pages(uris,dir);if(pages.isEmpty())throw new IOException("Aucune page image");if(ai&&(endpoint.isEmpty()||model.isEmpty()))throw new IOException("Configure l'adresse et le modèle IA");List<Library.Line> lines=new ArrayList<>();String history="";int fallback=0;for(int i=0;i<pages.size();i++){if(cancel)throw new IOException("Annulé");final int current=i+1,total=pages.size();runOnUiThread(()->{progress.setIndeterminate(false);progress.setMax(total);progress.setProgress(current-1);status.setText("Analyse page "+current+" / "+total);});Bitmap b=bitmap(pages.get(i).f);try{Text result=Tasks.await(recognizer.process(InputImage.fromBitmap(b,0)),60,TimeUnit.SECONDS);List<Library.Line> generated=ocrLines(result,current);if(ai){try{List<Library.Line> visual=Vision.analyze(b,endpoint,model,history,result.getText(),current);if(!visual.isEmpty()||generated.isEmpty())generated=visual;else fallback++;}catch(Exception ex){fallback++;}}lines.addAll(generated);StringBuilder h=new StringBuilder();for(Library.Line line:generated)h.append(line.speaker).append(": ").append(line.text).append('\n');history+=h.toString();if(history.length()>3500)history=history.substring(history.length()-3500);}finally{b.recycle();}}
-    if(cancel)throw new IOException("Annulé");if(lines.isEmpty())throw new IOException("Aucun dialogue ou récit détecté");String id=UUID.randomUUID().toString();Library.save(this,id,chapter,lines);final int size=lines.size(),fb=fallback;runOnUiThread(()->{active=id;done("Chapitre prêt · "+size+" passages"+(fb>0?" · OCR seul sur "+fb+" page(s)":""));refresh();if(autoplay&&!isFinishing()&&!isDestroyed())play(id);});}catch(Exception e){runOnUiThread(()->done("Import interrompu : "+(e.getMessage()==null?e.getClass().getSimpleName():e.getMessage())));}finally{recognizer.close();File[] fs=dir.listFiles();if(fs!=null)for(File f:fs)f.delete();dir.delete();if(capture!=null)deleteCapture(capture);}});}
-  private void done(String s){busy=false;add.setText("+ Importer un chapitre");status.setText(s);progress.setVisibility(View.GONE);}
-  private void refresh(){library.removeAllViews();File[] fs=Library.root(this).listFiles((dir,n)->n.endsWith(".json"));if(fs==null||fs.length==0){library.addView(text("Aucun chapitre pour le moment.",15,MUTED));return;}Arrays.sort(fs,(a,b)->Long.compare(b.lastModified(),a.lastModified()));for(File f:fs){String id=f.getName().replaceFirst("\\.json$","");try{JSONObject j=Library.read(this,id);String title=j.getString("name");List<Library.Line> lines=Library.lines(j);int pos=getSharedPreferences("progress",0).getInt(id,0);LinearLayout card=column();card.setPadding(dp(14),dp(14),dp(14),dp(14));card.setBackground(bg(CARD,16));TextView t=text(title,19,TEXT);t.setTypeface(null,Typeface.BOLD);card.addView(t);card.addView(text(lines.size()+" passages · reprise "+(pos+1),13,MUTED));gap(card,8);LinearLayout row=new LinearLayout(this);Button play=button("Écouter",()->play(id),true),detail=button("Texte",()->preview(id,title),false);row.addView(play,new LinearLayout.LayoutParams(0,dp(48),1));row.addView(detail,new LinearLayout.LayoutParams(0,dp(48),1));card.addView(row);library.addView(card);gap(library,10);}catch(Exception ignored){}}}
-  private void preview(String id,String title){try{List<Library.Line> lines=Library.lines(Library.read(this,id));StringBuilder s=new StringBuilder();for(Library.Line line:lines)s.append("P.").append(line.page).append(" · ").append(line.speaker).append(" : ").append(line.text).append("\n\n");TextView t=text(s.toString(),15,TEXT);t.setPadding(dp(18),dp(8),dp(18),dp(8));t.setTextIsSelectable(true);ScrollView sc=new ScrollView(this);sc.addView(t);new AlertDialog.Builder(this).setTitle(title).setView(sc).setPositiveButton("Fermer",null).setNeutralButton("Supprimer",(d,w)->new AlertDialog.Builder(this).setMessage("Supprimer ce chapitre ?").setPositiveButton("Supprimer",(d2,w2)->{if(active.equals(id)){stopService(new Intent(this,ReaderService.class));active="";}new File(Library.root(this),id+".json").delete();getSharedPreferences("progress",0).edit().remove(id).apply();refresh();}).setNegativeButton("Annuler",null).show()).show();}catch(Exception e){toast("Chapitre illisible");}}
-  private void play(String id){active=id;startForegroundService(new Intent(this,ReaderService.class).setAction(ReaderService.PLAY).putExtra("id",id));toast("Lecture lancée");}
-  private void control(String action){if(active.isEmpty()){toast("Sélectionne un chapitre");return;}startService(new Intent(this,ReaderService.class).setAction(action));}
+  private void convert(List<Uri> uris, String name, boolean autoplay, File capture, int count,
+                       String endpoint, String model) {
+    if (busy) return;
+    busy = true;
+    cancel = false;
+    add.setText("Annuler");
+    progress.setVisibility(View.VISIBLE);
+    progress.setIndeterminate(true);
+    status.setText("Import des pages…");
+    String chapter = name.isEmpty() ? "Chapitre" : name;
+    worker.execute(() -> {
+      File dir = new File(getCacheDir(), "import-" + UUID.randomUUID());
+      TextRecognizer recognizer = null;
+      try {
+        recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+        if (!dir.mkdir()) throw new IOException("Cache indisponible");
+        List<Page> pages = capture == null ? pages(uris, dir) : capturedPages(capture, count);
+        if (pages.isEmpty()) throw new IOException("Aucune page image");
+        List<Library.Line> lines = new ArrayList<>();
+        String history = "";
+        int fallback = 0, empty = 0, characters = 0;
+        for (int i = 0; i < pages.size(); i++) {
+          if (cancel) throw new IOException("Annulé");
+          final int current = i + 1, total = pages.size();
+          runOnUiThread(() -> {
+            progress.setIndeterminate(false);
+            progress.setMax(total);
+            progress.setProgress(current - 1);
+            status.setText("Analyse page " + current + " / " + total);
+          });
+          Bitmap bitmap = bitmap(pages.get(i).file);
+          Task<Text> ocr = null;
+          try {
+            ocr = recognizer.process(InputImage.fromBitmap(bitmap, 0));
+            Text result = Tasks.await(ocr, 60, TimeUnit.SECONDS);
+            List<Library.Line> generated = ocrLines(result, current);
+            if (!cancel && capture == null && !endpoint.isEmpty()) {
+              try {
+                List<Library.Line> visual = Vision.analyze(bitmap, endpoint, model, history, result.getText(), current, () -> cancel);
+                if (!visual.isEmpty()) generated = visual;
+                else fallback++;
+              } catch (Exception ex) { fallback++; }
+            }
+            if (generated.isEmpty()) empty++;
+            lines.addAll(generated);
+            StringBuilder context = new StringBuilder(history);
+            for (Library.Line line : generated) {
+              characters += line.text.length() + line.speaker.length() + line.emotion.length();
+              if (lines.size() > 10000 || characters > 1500000)
+                throw new IOException("Chapitre trop long. Importe moins de pages.");
+              context.append(line.speaker).append(" : ").append(line.text).append('\n');
+            }
+            history = context.substring(Math.max(0, context.length() - 3500));
+          } finally {
+            // Interrupting Tasks.await does not cancel ML Kit's native image read.
+            if (ocr != null && !ocr.isComplete()) {
+              TextRecognizer pending = recognizer;
+              recognizer = null;
+              ocr.addOnCompleteListener(Runnable::run, ignored -> {
+                bitmap.recycle();
+                pending.close();
+              });
+            } else bitmap.recycle();
+          }
+        }
+        if (cancel) throw new IOException("Annulé");
+        if (lines.isEmpty()) throw new IOException("Aucun dialogue ou récit détecté");
+        String id = UUID.randomUUID().toString();
+        Library.save(this, id, chapter, lines);
+        String message = "Chapitre prêt · " + lines.size() + " passages"
+            + (fallback > 0 ? " · OCR seul sur " + fallback + " page(s)" : "")
+            + (empty > 0 ? " · " + empty + " page(s) sans texte détecté" : "");
+        runOnUiThread(() -> {
+          done(message);
+          refresh();
+          if (autoplay && !cancel && resumed && !isFinishing() && !isDestroyed()) play(id);
+        });
+      } catch (Exception e) {
+        runOnUiThread(() -> done("Import interrompu · " +
+            (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage())));
+      } finally {
+        if (recognizer != null) recognizer.close();
+        deleteCapture(dir);
+        if (capture != null) deleteCapture(capture);
+      }
+    });
+  }
+  private void done(String message) {
+    busy = false;
+    add.setText("Importer un chapitre");
+    status.setText(message);
+    progress.setVisibility(View.GONE);
+  }
+
+  private void refresh() {
+    if (isFinishing() || isDestroyed()) return;
+    int version = ++libraryVersion;
+    worker.execute(() -> {
+      File[] files = Library.root(this).listFiles((dir,n) -> n.endsWith(".json"));
+      List<Library.Entry> entries = new ArrayList<>();
+      if (files != null) {
+        Arrays.sort(files, (a,b) -> Long.compare(b.lastModified(), a.lastModified()));
+        for (File file : files) {
+          if (Thread.currentThread().isInterrupted()) return;
+          String id = file.getName().substring(0, file.getName().length() - 5);
+          try {
+            JSONObject data = Library.read(this, id);
+            entries.add(new Library.Entry(id, data.getString("name"), data.getJSONArray("lines").length()));
+          } catch (Exception e) {
+            entries.add(new Library.Entry(id, "Chapitre illisible", 0));
+          }
+        }
+      }
+      runOnUiThread(() -> {
+        if (version != libraryVersion || isDestroyed() || isFinishing()) return;
+        library.removeAllViews();
+        if (entries.isEmpty()) library.addView(label("Aucun chapitre pour le moment.", 15, SOFT));
+        for (Library.Entry entry : entries) showEntry(entry);
+      });
+    });
+  }
+
+  private void showEntry(Library.Entry entry) {
+    LinearLayout card = column();
+    card.setPadding(dp(14),dp(14),dp(14),dp(14));
+    card.setBackground(panel(CARD,16));
+    TextView title = label(entry.title, 19, INK);
+    title.setTypeface(null, Typeface.BOLD);
+    card.addView(title);
+    if (entry.count > 0) {
+      int pos = getSharedPreferences("progress",0).getInt(entry.id,0);
+      card.addView(label(entry.count + " passages · reprise " + (pos+1), 13, SOFT));
+      gap(card, 8);
+      LinearLayout actions = row();
+      flex(actions, button("Écouter", true, () -> play(entry.id)));
+      gap(actions, 8);
+      flex(actions, button("Texte", false, () -> preview(entry)));
+      card.addView(actions);
+    } else {
+      card.addView(button("Supprimer", false, () -> confirmDelete(entry.id)));
+    }
+    library.addView(card);
+    gap(library, 10);
+  }
+
+  private void preview(Library.Entry entry) {
+    if (busy) { toast("Attends la fin de l’import."); return; }
+    worker.execute(() -> {
+      try {
+        List<Library.Line> lines = Library.lines(Library.read(this, entry.id));
+        String[] passages = new String[lines.size()];
+        for (int i = 0; i < lines.size(); i++) {
+          Library.Line line = lines.get(i);
+          passages[i] = "P. " + line.page + " · " + line.speaker + " · " + line.emotion + "\n" + line.text;
+        }
+        runOnUiThread(() -> {
+          if (!resumed || isFinishing() || isDestroyed()) return;
+          new AlertDialog.Builder(this).setTitle("Choisis un passage à corriger")
+              .setItems(passages, (d, index) -> editLine(entry, index, lines.get(index)))
+              .setPositiveButton("Fermer", null)
+              .setNeutralButton("Supprimer le chapitre", (d,w) -> confirmDelete(entry.id)).show();
+        });
+      } catch (Exception e) { runOnUiThread(() -> toast("Chapitre illisible.")); }
+    });
+  }
+
+  private EditText field(LinearLayout parent, String title, String value, int limit) {
+    parent.addView(label(title, 14, ACCENT));
+    EditText input = new EditText(this);
+    input.setContentDescription(title);
+    input.setSingleLine(limit < 3500);
+    input.setFilters(new android.text.InputFilter[]{ new android.text.InputFilter.LengthFilter(limit) });
+    input.setText(value);
+    parent.addView(input);
+    return input;
+  }
+
+  private void editLine(Library.Entry entry, int index, Library.Line line) {
+    LinearLayout form = column();
+    form.setPadding(dp(18), dp(12), dp(18), dp(12));
+    EditText speaker = field(form, "Personnage", line.speaker, 120);
+    EditText emotion = field(form, "Émotion", line.emotion, 80);
+    EditText text = field(form, "Texte", line.text, 3500);
+    form.addView(label("Le nom guide le choix de la voix locale. Colère et tristesse modulent la vitesse. "
+        + "Enregistrer arrête la lecture de ce chapitre.", 14, SOFT));
+    ScrollView scroll = new ScrollView(this);
+    scroll.addView(form);
+    AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Page " + line.page + " · Passage " + (index + 1))
+        .setView(scroll).setPositiveButton("Enregistrer", null).setNegativeButton("Annuler", null).show();
+    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+      String content = text.getText().toString().trim();
+      if (content.isEmpty()) { text.setError("Saisis un texte."); return; }
+      String name = speaker.getText().toString().trim(), mood = emotion.getText().toString().trim();
+      Library.Line edited = new Library.Line(name.isEmpty() ? "Narrateur" : name, content,
+          mood.isEmpty() ? "neutre" : mood, line.page);
+      dialog.dismiss();
+      if (!beginChange(entry.id)) return;
+      worker.execute(() -> {
+        try {
+          Library.replace(this, entry.id, index, line, edited);
+          runOnUiThread(() -> finishChange(entry.id, "Passage corrigé."));
+        } catch (Exception e) {
+          runOnUiThread(() -> finishChange(entry.id, "Correction impossible. Rouvre le chapitre."));
+        }
+      });
+    });
+  }
+
+  private void confirmDelete(String id) {
+    new AlertDialog.Builder(this).setMessage("Supprimer ce chapitre et sa progression ?")
+        .setPositiveButton("Supprimer", (d,w) -> {
+          if (!beginChange(id)) return;
+          worker.execute(() -> {
+            boolean deleted = Library.remove(this,id);
+            runOnUiThread(() -> finishChange(id, deleted ? "Chapitre supprimé." : "Suppression impossible."));
+          });
+        }).setNegativeButton("Annuler", null).show();
+  }
+
+  private boolean beginChange(String id) {
+    if (!changingChapters.add(id)) return false;
+    if (id.equals(ReaderService.currentId)) stopService(new Intent(this, ReaderService.class));
+    return true;
+  }
+
+  private void finishChange(String id, String message) {
+    // A previous PLAY request may have reached the service after the confirmation.
+    if (id.equals(ReaderService.currentId)) stopService(new Intent(this, ReaderService.class));
+    changingChapters.remove(id);
+    if (isDestroyed() || isFinishing()) return;
+    toast(message);
+    refresh();
+  }
+
+  private void play(String id) {
+    if (changingChapters.contains(id)) { toast("Modification en cours."); return; }
+    try {
+      startForegroundService(new Intent(this,ReaderService.class).setAction(ReaderService.PLAY).putExtra("id",id));
+    } catch (IllegalStateException | SecurityException e) {
+      toast("Lecture refusée par Android. Réessaie depuis le lecteur.");
+    }
+  }
+  private void control(String action) {
+    if (ReaderService.currentId.isEmpty()) { toast("Sélectionne un chapitre"); return; }
+    try { startService(new Intent(this,ReaderService.class).setAction(action)); }
+    catch (IllegalStateException | SecurityException e) { toast("Commande audio indisponible."); }
+  }
   private void toast(String msg){Toast.makeText(this,msg,Toast.LENGTH_SHORT).show();}
   @Override protected void onDestroy(){cancel=true;worker.shutdownNow();super.onDestroy();}
 }

@@ -7,24 +7,55 @@ permissions:
   contents: read
 jobs:
   apk:
+    if: github.ref == 'refs/heads/baka-os'
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '25'
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools'
-      - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - run: sdkmanager 'platforms;android-37.2' 'build-tools;36.0.0' 'build-tools;37.0.0'
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '9.4.1'
+          gradle-version: '9.6.1'
       - run: node tests/chapter-discovery.test.cjs
-      - run: gradle --no-daemon :app:assembleDebug :app:lintDebug
+      - name: Tester la capture sur les pages CC0
+        run: |
+          npm install --prefix "$RUNNER_TEMP/web" --no-audit --no-fund --ignore-scripts playwright@1.62.1
+          NODE_PATH="$RUNNER_TEMP/web/node_modules" CHROMIUM="$(command -v google-chrome)" node tests/chapter-browser.test.cjs
+      - run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
+      - name: Vérifier la signature et calculer les empreintes
+        run: |
+          cd app/build/outputs/apk/debug
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs app-debug.apk
+          sha256sum app-debug.apk | tee app-debug.apk.sha256
+          git rev-parse HEAD > commit.txt
       - uses: actions/upload-artifact@v4
         with:
           name: Baka-OS-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/debug/app-debug.apk.sha256
+            app/build/outputs/apk/debug/commit.txt
           if-no-files-found: error
+          compression-level: 0
+      - name: Tester sur un émulateur Android 15 vierge
+        timeout-minutes: 15
+        run: bash tests/ci-emulator.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Baka-OS-tests
+          path: |
+            app/build/reports/
+            app/build/test-results/
+            app/build/outputs/androidTest-results/
+            emulator.log
+            home.png

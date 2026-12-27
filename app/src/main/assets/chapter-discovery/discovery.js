@@ -24,8 +24,7 @@ if(typeof document!=="undefined"&&window.top===window){
  let timer=null,sending=false,again=false,stable=0,previous="",revision=0,lastStableAt=0;
  let nextImageId=0;const imageIds=new WeakMap();
  const schedule=()=>{if(timer!==null)return;timer=setTimeout(()=>{timer=null;void report();},500);};
- async function report(){
-   if(sending){again=true;return;}
+ function snapshot(){
    const rows=[],images=[];let unresolved=0;
    for(const img of document.images){
      if(rows.length>=5000)break;
@@ -44,12 +43,16 @@ if(typeof document!=="undefined"&&window.top===window){
    for(let i=0;i<images.length;i++){
      const img=images[i],r=rows[i];
      if(r.visible&&!r.loaded&&!classify([r]).pages.length
-        &&(img.loading==="lazy"||img.hasAttribute("data-src")||img.hasAttribute("data-original"))
-        &&(r.width>=350||r.height>=450))unresolved++;
+        &&(r.width>=350||r.height>=450||img.loading==="lazy"||img.hasAttribute("data-src")||img.hasAttribute("data-original")))unresolved++;
    }
    const nonempty=sources.filter(Boolean),duplicates=nonempty.length-new Set(nonempty).size;
    const truncated=data.truncated||document.images.length>5000;
    const fingerprint=JSON.stringify([location.href,selected.map((img,i)=>[imageIds.get(img),sources[i],data.pages[i].width,data.pages[i].height,data.pages[i].loaded]),truncated,unresolved,duplicates]);
+   return {selected,sources,data,unresolved,duplicates,truncated,fingerprint};
+ }
+ async function report(){
+   if(sending){again=true;return;}
+   const {selected,sources,data,unresolved,duplicates,truncated,fingerprint}=snapshot();
    const now=Date.now();
    if(fingerprint!==previous){previous=fingerprint;revision++;stable=1;lastStableAt=now;}
    else if(now-lastStableAt>=1000){stable=Math.min(3,stable+1);lastStableAt=now;}
@@ -78,11 +81,8 @@ if(typeof document!=="undefined"&&window.top===window){
            const ok=await browser.runtime.sendNativeMessage("mangavoice",{type:"capture-page-v1",url,token,index:i+1,jpeg:encoded.slice(23)});
            if(ok!==true)throw Error("rejected");
          }
-         const after=Array.from(document.images).filter(img=>{
-           const rect=img.getBoundingClientRect(),style=getComputedStyle(img);
-           return classify([{width:img.naturalWidth||Number(img.getAttribute("width"))||rect.width,height:img.naturalHeight||Number(img.getAttribute("height"))||rect.height,loaded:img.complete&&img.naturalWidth>0,visible:img.getClientRects().length>0&&style.visibility!=="hidden"&&style.display!=="none"}]).pages.length===1;
-         });
-         if(location.href!==url||after.length!==selected.length||after.some((img,i)=>img!==selected[i]||img.currentSrc!==sources[i]))throw Error("changed");
+         // Repeat the full scan, including pending pages, sizes, order and URL.
+         if(snapshot().fingerprint!==fingerprint)throw Error("changed");
          await browser.runtime.sendNativeMessage("mangavoice",{type:"capture-end-v1",url,token,title:document.title.slice(0,160)});
        }catch(e){try{await browser.runtime.sendNativeMessage("mangavoice",{type:"capture-error-v1",url,token});}catch(ignored){}}
      }
@@ -92,7 +92,7 @@ if(typeof document!=="undefined"&&window.top===window){
    finally{sending=false;if(again){again=false;schedule();}}
  }
  const observer=new MutationObserver(schedule);
- observer.observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:["src","srcset","width","height","class","style","hidden"]});
+ observer.observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:["src","srcset","width","height","class","style","hidden","loading","data-src","data-original"]});
  document.addEventListener("load",schedule,true);
  window.addEventListener("pageshow",schedule);
  window.addEventListener("resize",schedule);

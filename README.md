@@ -1,3 +1,40 @@
-# MangaVoice 0.1
-Android prototype: import authorized manga images or CBZ/ZIP, local French OCR, optional OpenAI-compatible visual model endpoint for narrative, Android TTS playback in a foreground service and saved progress.
-This branch is separate from the Wildsport main branch. Build with Gradle 8.9 and Android SDK 35, JDK 17. GitHub Actions produces a debug APK. Authentic anime voices, direct Anime-Sama integration and sound effects are not included. Install an offline French voice in Android settings. Use a trusted local network or HTTPS for the optional visual model.
+# Baka OS · 0.1.0-alpha02
+
+Lanceur Android facultatif en français, avec assistant, documents et lecteur MangaVoice. L’application `fr.baka.os` fonctionne aussi depuis son icône. Android 8 ou ultérieur et système 64 bits ARM64 ou x86_64 requis. La compatibilité avec chaque modèle Redmi reste à mesurer.
+
+## Essayer sur un téléphone
+
+1. Dans [GitHub Actions](https://github.com/yanisfounas12346-alt/nouveau-depot/actions/workflows/baka-os-apk.yml?query=branch%3Abaka-os), choisir le run du commit visé sur `baka-os`. Télécharger **Baka-OS-APK** puis extraire le ZIP. Comparer `commit.txt` et l’empreinte de l’APK avec `app-debug.apk.sha256`. GitHub peut demander une connexion.
+2. Ouvrir `app-debug.apk` depuis le gestionnaire de fichiers. Si Android le demande, autoriser cette source pour l’installation puis retirer l’autorisation. Respecter les restrictions de l’appareil.
+3. Ouvrir **Baka OS** comme application. Essayer la recherche, **Organiser**, puis **MangaVoice**. Les favoris créent des raccourcis. Le même nom de dossier regroupe plusieurs applications.
+4. Si cet accueil convient, choisir **Réglages → Choisir Baka comme accueil** et accepter le rôle Android. Aucun root ni flash requis.
+5. Pour revenir à HyperOS, utiliser **Réglages → Revenir au lanceur d’origine** puis sélectionner le lanceur système. Autre accès possible dans les réglages Android des applications par défaut, rubrique écran d’accueil. Vérifier la touche Accueil avant de désinstaller Baka OS via les informations de l’application.
+
+La désinstallation efface les données privées, les chapitres, les documents et le modèle importé. Conserver les originaux et exporter le mémo utile avant toute suppression. Deux APK de débogage signées avec des clés différentes ne se mettent pas à jour l’une sur l’autre. En cas de conflit, conserver l’installation et vérifier le certificat et la provenance.
+
+## Premiers essais
+
+- **Baka** comprend « heure », « ouvre Photos », « réglages » et « aide ». La dictée démarre sur demande avec un moteur local compatible dès Android 12. Le micro est révocable dans les autorisations Android. Les brouillons et le clavier téléphonique passent par une confirmation puis par l’application système. Le mémo est enregistré explicitement et exportable.
+- **Modèle facultatif**. Ouvrir **Baka → Gérer le modèle**. Le navigateur propose Qwen3 0,6B INT4, 331 Mio sous Apache 2.0. Revenir dans Baka et sélectionner le fichier. L’application vérifie sa taille et son empreinte avant installation. Compter environ 700 Mio pour les deux copies et au moins 3 Gio de RAM disponible au lancement. Les réponses peuvent contenir des erreurs. Les commandes locales restent disponibles sans modèle.
+- **Documents** extrait le texte d’une image choisie, jusqu’à 16 Mio. Relire avant d’enregistrer. Recherche locale dans 50 textes au maximum. Le résumé facultatif traite seulement le début du texte.
+- **MangaVoice** accepte images, CBZ et ZIP autorisés. Installer une voix française hors ligne dans Android. Importer le chapitre de test, vérifier les passages via **Texte**, corriger si besoin puis écouter. La capture web HTTPS repose sur GeckoView et respecte CORS. La détection peut manquer des pages différées. Aucun site tiers validé.
+- **Opportunités** simule le coût et la marge d’une prestation de transcription. Le barème est sourcé et daté. Le tarif, la demande et le temps de travail sont des hypothèses. Aucune vente automatique.
+
+## Confidentialité et limites
+
+L’OCR embarqué traite les images sur le téléphone. ML Kit peut envoyer des métriques techniques à Google. Les fournisseurs de fichiers, les navigateurs et les moteurs vocaux sont des logiciels distincts. Pour les fichiers MangaVoice, un serveur de vision HTTPS configuré manuellement peut recevoir les images, le texte et du contexte si l’option est cochée pour cet import. Les captures Gecko suivent le parcours OCR local. Effacer l’adresse et le modèle dans les réglages de MangaVoice pour oublier le serveur.
+
+La vision locale, l’identification automatique persistante des personnages, le mot-clé vocal permanent et l’enchaînement automatique des chapitres restent à développer. La qualité audio, le verrouillage de l’écran et les performances sous HyperOS demandent un essai physique. Voir [le suivi](BAKA_PROGRESS.md), [le protocole de test](docs/TEST_PLAN.md), [les décisions techniques](docs/ARCHITECTURE.md) et [les licences](THIRD_PARTY_NOTICES.md).
+
+## Compiler et signer
+
+Utiliser JDK 25 pour les classes de LiteRT-LM, sources Java 17, Gradle 9.6.1, plugin Android 9.5.3, SDK 37.2 et cible 35. Depuis la branche `baka-os` uniquement, avec `ANDROID_HOME` configuré et Node.js installé, exécuter les commandes suivantes.
+
+```bash
+sdkmanager 'platform-tools' 'platforms;android-37.2' 'build-tools;36.0.0' 'build-tools;37.0.0'
+node tests/chapter-discovery.test.cjs
+gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
+apksigner verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk
+```
+
+Pour une future version signée, utiliser **Build → Generate Signed Bundle / APK → APK** dans Android Studio, choisir le module `app`, un keystore privé hors du dépôt, puis la variante `release`. Conserver clé, alias et sauvegarde des mots de passe dans un coffre privé. Vérifier le certificat avec `apksigner`. Pour chaque mise à jour, conserver le même identifiant et la même clé, augmenter `versionCode` et tester la migration sur un profil dédié. Une clé de production différente de la clé debug exige une stratégie de migration des données. Aucune publication automatique.
