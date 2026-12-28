@@ -19,16 +19,22 @@ Nouvel accueil illustré, correctif du tiroir et des favoris, dictée avec préf
 
 Date en français même si l’émulateur utilise l’anglais. Le lecteur indique la page, le passage, le personnage et le début du texte, conserve l’état de pause et signale les erreurs. La CI attend désormais un véritable lanceur système actif avant la sélection. Elle installe une voix française uniquement sur le profil de test. Deux nouveaux tests Android couvrent l’accès aux modules et le parcours des images capturées dans Chromium jusqu’à la synthèse Android et l’enchaînement. Le retour des images du navigateur est injecté par le test. La navigation complète sur un site autorisé dans GeckoView reste à évaluer.
 
+- `2a5848d755c6cb6090617bdd6de07272bd523db8` · [run 52266882900](https://github.com/yanisfounas12346-alt/nouveau-depot/actions/runs/52266882900), [rapports](https://github.com/yanisfounas12346-alt/nouveau-depot/actions/runs/52266882900/artifacts/18038042637). APK extraite, SHA-256 `1514ec855aa32cad7a7d801af10393a825a1761e53056ef31e8670959bce057f`, signature v2 contrôlée. Compilation, lint, tests JVM et web réussis. Huit tests Android sur neuf réussis. L’AVD est passé de Nexus Launcher à Baka puis à Nexus Launcher, avec vérification de l’activité active. Le test de lecture a atteint la fin du second chapitre, avec six synthèses eSpeak dans le journal. Le test des modules a trouvé le bon taux horaire, mais Espresso n’a pas pu faire défiler la vue pour afficher le résultat en entier.
+
+### Correctif de visibilité des résultats
+
+Les marges des barres système et du clavier entourent maintenant la zone défilante. Après un calcul, le clavier se ferme et le résultat ou l’erreur apparaît dans la partie visible de l’écran. Dès la modification d’une hypothèse, l’ancien résultat disparaît. L’instrumentation contrôle aussi ce cas. Le test de défilement d’origine reste actif.
+
 Le SHA de cet incrément est donné par `git log -1 --format=%H -- BAKA_PROGRESS.md`. Chaque archive CI de cette version inclut le SHA dans `commit.txt` et l’empreinte du binaire. Les contrôles locaux ci-dessous précèdent l’envoi. Consulter la [CI de la branche](https://github.com/yanisfounas12346-alt/nouveau-depot/actions/workflows/baka-os-apk.yml?query=branch%3Abaka-os) pour le résultat distant du même SHA.
 
 | Brique | État | Preuves et prochaine vérification |
 |---|---|---|
-| Accueil, recherche, favoris, dossiers, réglages | Accueil et recherche testés en intégration sur API 35 (7d78854) | Index et filtrage testés sur JVM. Vérifier les gestes, les dossiers et le retour HyperOS. |
-| MangaVoice | OCR et bibliothèque testés en intégration sur API 35 (b1e7652) | Archive inversée, deux pages, quatre dialogues ordonnés. Enchaînement de deux chapitres compilé et logique testée sur JVM. Vérifier le parcours complet sur le [chapitre original](tests/fixtures/chapitre/), de l’OCR à la reprise audio écran éteint. |
+| Accueil, recherche, favoris, dossiers, réglages | Accueil, recherche et retour au lanceur système testés en intégration sur API 35 (2a5848d) | Index et filtrage testés sur JVM. Vérifier les gestes, les dossiers et le retour HyperOS. |
+| MangaVoice | OCR, correction, synthèse et enchaînement testés en intégration sur API 35 (2a5848d) | Archive inversée, deux pages, quatre dialogues ordonnés. Deux JPEG capturés sur Chromium, pause, reprise en arrière-plan et fin du chapitre suivant depuis sa position mémorisée. Aucun son évalué à l’oreille. Vérifier le parcours complet sur le [chapitre original](tests/fixtures/chapitre/), de l’OCR à la reprise audio écran éteint. |
 | Extension de découverte | Testée en intégration sous Chromium | Deux JPEG, refus CORS, doublon et mutation finale. Le pont Gecko est simulé. Démarrage de GeckoView 162 et extension privée testés sur API 35 (7d78854). |
 | Moteur texte, mémo et assistant | Mémo et annulation de la préparation d’appel testés en intégration sur API 35 (b1e7652) | Commandes, erreurs et annulation testées sur JVM. Deux réponses françaises avec le moteur Linux et erreur factuelle sur un autre essai. [Mesures](docs/ARCHITECTURE.md). Tester l’import sur téléphone, la mémoire et le micro. |
 | Documents | Testée en intégration sur API 35 (b1e7652) | OCR, stockage, recherche et suppression. Valider le résumé sur téléphone. |
-| Opportunités | Compilée | Un scénario daté, calcul des frais, des pertes et du tarif horaire testé. Aucun suivi commercial en ligne. |
+| Opportunités | Compilée | Calcul des frais, des pertes et du tarif horaire testé sur JVM. Retester la visibilité du résultat et des erreurs sur Android. Aucun suivi commercial en ligne. |
 | Dictée avec préfixe « Baka » | Compilée | Quatre tests JVM. Une seule phrase, sur demande, au premier plan. Micro réel à tester. |
 | Vision embarquée, écoute permanente et préchargement web | Non démarrés | Le lecteur permet déjà une correction manuelle des passages, personnages et émotions. |
 

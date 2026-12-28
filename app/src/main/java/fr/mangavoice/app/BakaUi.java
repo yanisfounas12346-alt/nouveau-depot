@@ -11,6 +11,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -79,17 +80,21 @@ abstract class BakaUi extends Activity {
     }
 
     void display(View content) {
-        content.setBackgroundColor(BG);
+        // Keep the viewport itself inside the system bars. A ScrollView with inset
+        // padding can scroll a requested child behind the navigation bar.
+        FrameLayout viewport = new FrameLayout(this);
+        viewport.setBackgroundColor(BG);
+        viewport.addView(content, MATCH_PARENT, MATCH_PARENT);
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
-            content.setOnApplyWindowInsetsListener((v, i) -> {
+            viewport.setOnApplyWindowInsetsListener((v, i) -> {
                 android.graphics.Insets a = i.getInsets(WindowInsets.Type.systemBars()
                         | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
                 v.setPadding(a.left, a.top, a.right, a.bottom);
                 return i;
             });
         }
-        setContentView(content);
+        setContentView(viewport);
     }
 
     LinearLayout page(String title) {

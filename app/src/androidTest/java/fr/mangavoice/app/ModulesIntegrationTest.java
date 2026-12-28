@@ -34,6 +34,8 @@ public class ModulesIntegrationTest {
 
             onView(allOf(isAssignableFrom(EditText.class), withText("90")))
                     .perform(scrollTo(), replaceText("0"), closeSoftKeyboard());
+            onView(withText(containsString("Soit 12,00 €/h")))
+                    .check(matches(withEffectiveVisibility(Visibility.GONE)));
             onView(withText("Calculer la marge")).perform(scrollTo(), click());
             onView(withText(containsString("minutes entières, supérieure à zéro")))
                     .perform(scrollTo()).check(matches(isDisplayed()));

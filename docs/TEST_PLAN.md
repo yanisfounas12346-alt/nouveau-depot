@@ -40,7 +40,7 @@ Vérifier le nombre de cas effectivement exécutés et les échecs dans `app/bui
 
 | Suite | Contrôles à retrouver dans le rapport |
 |---|---|
-| ModulesIntegrationTest | Depuis la carte Baka puis les raccourcis Documents et Opportunités, valider le retour à l’accueil, un calcul et le refus d’une durée nulle. |
+| ModulesIntegrationTest | Depuis la carte Baka puis les raccourcis Documents et Opportunités, valider le retour à l’accueil, un calcul, le retrait du résultat périmé après modification puis le refus d’une durée nulle. |
 | MangaPlaybackTest | Transmettre les JPEG du canevas Chromium au point de retour Android du navigateur. Vérifier les quatre passages, la pause au deuxième, la reprise, l’enchaînement à la position mémorisée du chapitre suivant et la remise à zéro après la fin des deux lectures. |
 | HomeIntegrationTest | Tiroir, recherche vide de résultats, maintien de la requête après recréation, retour à l’accueil, ouverture du lecteur et menu de sélection du lanceur. |
 | AssistantIntegrationTest | Saisie clavier, annulation d’un appel préparé, permission micro inchangée, mémo après recréation, modification et effacement. La confirmation préalable de dictée est testée si le moteur local est disponible et le micro refusé. |

@@ -3,9 +3,14 @@ package fr.mangavoice.app;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
+import android.view.View;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import java.util.Locale;
 
@@ -40,16 +45,35 @@ public final class OpportunitiesActivity extends BakaUi {
         }
         fields = new EditText[]{price, costs, time};
         TextView result = label("", 17, MINT);
-        result.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        result.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        result.setVisibility(View.GONE);
+        result.setPadding(dp(16), dp(14), dp(16), dp(14));
+        result.setBackground(panel(CARD, 16));
+        TextWatcher invalidateEstimate = new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) { result.setVisibility(View.GONE); }
+        };
+        for (EditText field : fields) field.addTextChangedListener(invalidateEstimate);
         gap(l, 12);
         l.addView(button("Calculer la marge", true, () -> {
+            getSystemService(InputMethodManager.class).hideSoftInputFromWindow(l.getWindowToken(), 0);
             try {
                 Estimate e = new Estimate(price.getText().toString(), costs.getText().toString(), time.getText().toString());
+                result.setTextColor(MINT);
                 result.setText(String.format(Locale.FRANCE, "Après commission · %.2f €\nMarge avant impôts et cotisations · %.2f €\n" +
                         "Soit %.2f €/h\nPrix minimal pour couvrir les frais · %.2f €", e.proceeds, e.margin, e.hourly, e.breakEven));
             } catch (IllegalArgumentException ex) {
+                result.setTextColor(0xffffc5ae);
                 result.setText("Vérifie les montants positifs ou nuls (deux décimales au plus) et la durée en minutes entières, supérieure à zéro.");
             }
+            result.setVisibility(View.VISIBLE);
+            // Wait for the new amount or the validation message to be measured.
+            result.post(() -> {
+                if (l.getParent() instanceof ScrollView scroll && result.isShown()) {
+                    scroll.scrollTo(0, Math.max(0, result.getTop() - scroll.getHeight() / 3));
+                }
+            });
         }));
         gap(l, 12);
         l.addView(result);
