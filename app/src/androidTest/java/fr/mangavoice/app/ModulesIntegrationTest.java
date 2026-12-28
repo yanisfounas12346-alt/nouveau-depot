@@ -33,7 +33,10 @@ public class ModulesIntegrationTest {
                     .check(matches(allOf(isDisplayed(), withText(containsString("cotisations · 18,00 €")))));
 
             onView(allOf(isAssignableFrom(EditText.class), withText("90")))
-                    .perform(scrollTo(), replaceText("0"), closeSoftKeyboard());
+                    .perform(scrollTo(), replaceText("0"));
+            // Espresso re-evaluates the matcher before each action. The field no longer says 90.
+            androidx.test.espresso.Espresso.closeSoftKeyboard();
+            onView(allOf(isAssignableFrom(EditText.class), withText("0"))).check(matches(isDisplayed()));
             onView(withText(containsString("Soit 12,00 €/h")))
                     .check(matches(withEffectiveVisibility(Visibility.GONE)));
             onView(withText("Calculer la marge")).perform(scrollTo(), click());

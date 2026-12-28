@@ -25,6 +25,8 @@ Date en français même si l’émulateur utilise l’anglais. Le lecteur indiqu
 
 Les marges des barres système et du clavier entourent maintenant la zone défilante. Après un calcul, le clavier se ferme et le résultat ou l’erreur apparaît dans la partie visible de l’écran. Dès la modification d’une hypothèse, l’ancien résultat disparaît. L’instrumentation contrôle aussi ce cas. Le test de défilement d’origine reste actif.
 
+- `1e3feb8670a51b7fc0a12ccab90c0ea85fc363a7` · [run 52268356298](https://github.com/yanisfounas12346-alt/nouveau-depot/actions/runs/52268356298), [rapports](https://github.com/yanisfounas12346-alt/nouveau-depot/actions/runs/52268356298/artifacts/18038043592). Compilation, lint, contrôles web et 33 tests JVM réussis. Huit tests Android sur neuf réussis. Le résultat est désormais visible, avec une marge de 18 € et un taux de 12 €/h. Après avoir remplacé 90 par 0, Espresso cherchait encore le champ portant la valeur 90 pour fermer le clavier. Le rapport XML montre que le champ de durée contenait déjà 0. Le correctif sépare la fermeture du clavier du sélecteur initial et contrôle la nouvelle valeur. Le scénario de refus de la durée nulle reste obligatoire.
+
 Le SHA de cet incrément est donné par `git log -1 --format=%H -- BAKA_PROGRESS.md`. Chaque archive CI de cette version inclut le SHA dans `commit.txt` et l’empreinte du binaire. Les contrôles locaux ci-dessous précèdent l’envoi. Consulter la [CI de la branche](https://github.com/yanisfounas12346-alt/nouveau-depot/actions/workflows/baka-os-apk.yml?query=branch%3Abaka-os) pour le résultat distant du même SHA.
 
 | Brique | État | Preuves et prochaine vérification |
