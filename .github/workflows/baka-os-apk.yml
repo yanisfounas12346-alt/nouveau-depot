@@ -29,7 +29,9 @@ jobs:
       - name: Tester la capture sur les pages CC0
         run: |
           npm install --prefix "$RUNNER_TEMP/web" --no-audit --no-fund --ignore-scripts playwright@1.62.1
-          NODE_PATH="$RUNNER_TEMP/web/node_modules" CHROMIUM="$(command -v google-chrome)" node tests/chapter-browser.test.cjs
+          mkdir -p tests/fixtures/capture
+          CAPTURE_DIR=tests/fixtures/capture NODE_PATH="$RUNNER_TEMP/web/node_modules" CHROMIUM="$(command -v google-chrome)" node tests/chapter-browser.test.cjs
+          test -s tests/fixtures/capture/1.jpg && test -s tests/fixtures/capture/2.jpg
       - run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
       - name: Vérifier la signature et calculer les empreintes
         run: |

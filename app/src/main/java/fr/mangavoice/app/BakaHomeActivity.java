@@ -118,11 +118,18 @@ public final class BakaHomeActivity extends BakaUi {
         clock.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
         clock.setTextColor(INK);
         l.addView(clock);
-        TextClock date = new TextClock(this);
-        date.setFormat24Hour("EEEE d MMMM");
-        date.setFormat12Hour("EEEE d MMMM");
-        date.setTextColor(SOFT);
-        date.setTextSize(17);
+        java.time.format.DateTimeFormatter fullDate =
+                java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRANCE);
+        TextView date = label(fullDate.format(java.time.LocalDate.now()), 17, SOFT);
+        // Follow the system clock's ticks and time zone updates, even on a non-French device.
+        clock.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) {
+                String today = fullDate.format(java.time.LocalDate.now());
+                if (!today.contentEquals(date.getText())) date.setText(today);
+            }
+        });
         l.addView(date);
         gap(l, 20);
         Button find = button("Rechercher une application", false, () -> showDrawer(null, "", true));

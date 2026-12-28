@@ -149,3 +149,7 @@ Les captures Gecko passent exclusivement par l’OCR local. Pour les fichiers im
 ### Écoute hors connexion
 
 Le chapitre préparé contient les dialogues, leurs pages et les corrections. Le service utilise une voix française locale installée. Une file en mémoire (`ChapterQueue`) conserve au plus un chapitre suivant choisi par l’utilisateur. Seule la fin naturelle du dernier passage déclenche la suite à la position mémorisée. Un arrêt, une erreur ou une modification de la cible annulent le choix. La révision de la file protège aussi contre un ancien sélecteur resté ouvert et contre le démarrage tardif d’un import après changement de lecture. Aucun téléchargement de chapitre en arrière-plan.
+
+Le service publie la progression sans changer la révision du sélecteur. L’interface montre le numéro de page, le passage et son locuteur. Seule la position se conserve dans les préférences de lecture. Le texte en cours est retiré de l’affichage après un arrêt ou une erreur. La fin de lecture est signalée après le dernier retour `onDone` de la synthèse. Une interruption du moteur n’est pas assimilée à une fin naturelle.
+
+Dans la CI, les JPEG CC0 générés par le canevas Chromium sont inclus exclusivement dans les ressources du paquet de tests. L’instrumentation les présente au même point de retour que le lecteur GeckoView et vérifie les passages, les événements de la synthèse Android et l’enchaînement. Le moteur du profil de test est indépendant de l’APK distribuée.

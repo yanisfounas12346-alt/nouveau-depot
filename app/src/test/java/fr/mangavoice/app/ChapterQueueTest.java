@@ -8,6 +8,30 @@ import static org.junit.Assert.*;
 public class ChapterQueueTest {
     private final ChapterQueue queue = new ChapterQueue();
 
+    @Test public void progressPreservesPickerAndDoesNotLeakAcrossChapters() {
+        queue.start("A");
+        long picker = queue.revision();
+        queue.progress("A", false, 1, "Bonjour");
+        assertEquals(ChapterQueue.State.PLAYING, queue.state());
+        queue.progress("A", true, 2, "Salut");
+        assertEquals(ChapterQueue.State.PAUSED, queue.state());
+        assertEquals(2, queue.position());
+        assertTrue(queue.choose(picker, "B"));
+        queue.start(queue.complete("A"));
+        queue.progress("A", false, 3, "Ancien chapitre");
+        queue.result("Ancienne erreur");
+        assertEquals(ChapterQueue.State.PREPARING, queue.state());
+        assertEquals(0, queue.position());
+        assertFalse(queue.detail().contains("Ancien"));
+        queue.stop();
+        queue.result("Lecture impossible");
+        assertEquals(ChapterQueue.State.ERROR, queue.state());
+        queue.start("A");
+        queue.complete("A");
+        queue.result(null);
+        assertEquals(ChapterQueue.State.FINISHED, queue.state());
+    }
+
     @Test public void onlyOneExplicitChoiceIsConsumedOnce() {
         assertFalse(queue.choose(queue.revision(), "B"));
         queue.start("A");

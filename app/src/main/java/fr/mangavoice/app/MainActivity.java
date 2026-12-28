@@ -20,9 +20,10 @@ import org.json.*;
 import fr.mangavoice.app.ChapterPages.Page;
 
 public final class MainActivity extends BakaUi {
-  private static final int PICK = 20, GECKO_PICK = 21;
+  private static final int PICK = 20;
+  static final int GECKO_PICK = 21;
   private LinearLayout library;
-  private TextView status;
+  private TextView status, playback;
   private final ChapterQueue queue = ReaderService.queue;
   private final Runnable queueChanged = this::updateQueue;
   private List<Library.Entry> chapters = Collections.emptyList();
@@ -80,6 +81,14 @@ public final class MainActivity extends BakaUi {
     progress.setVisibility(View.GONE);
     root.addView(progress);
     gap(root, 12);
+    playback = label("", 16, INK);
+    playback.setPadding(dp(14), dp(12), dp(14), dp(12));
+    playback.setBackground(panel(CARD, 16));
+    playback.setMaxLines(5);
+    playback.setEllipsize(android.text.TextUtils.TruncateAt.END);
+    playback.setVisibility(View.GONE);
+    root.addView(playback);
+    gap(root, 6);
     LinearLayout controls = row();
     String[][] actions = {{"◀", ReaderService.PREV, "Passage précédent"}, {"Pause", ReaderService.PAUSE},
         {"Lire", ReaderService.RESUME}, {"▶", ReaderService.NEXT, "Passage suivant"}};
@@ -476,6 +485,8 @@ public final class MainActivity extends BakaUi {
   }
 
   private void updateQueue() {
+    playback.setText(queue.detail());
+    playback.setVisibility(queue.detail().isEmpty() ? View.GONE : View.VISIBLE);
     boolean active = !queue.current().isEmpty();
     stop.setVisibility(active ? View.VISIBLE : View.GONE);
     followUp.setVisibility(active ? View.VISIBLE : View.GONE);

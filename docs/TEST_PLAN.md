@@ -10,6 +10,8 @@ Depuis la racine de la branche `baka-os`, utiliser le JDK, Gradle et les paquets
 git status --short --branch
 git rev-parse HEAD
 node tests/chapter-discovery.test.cjs
+mkdir -p tests/fixtures/capture
+CAPTURE_DIR=tests/fixtures/capture node tests/chapter-browser.test.cjs
 gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
 apksigner verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk
 sha256sum app/build/outputs/apk/debug/app-debug.apk
@@ -23,7 +25,9 @@ Pour tester la découverte dans un navigateur, utiliser Node.js avec le module `
 
 ## 2. Émulateur Android
 
-Utiliser d’abord un émulateur x86_64 API 35 sur un profil de test vide et déverrouillé. Si possible, reprendre les tests sur API 26 pour le seuil de compatibilité et sur une version Android récente pour les rôles et les marges système. Laisser uniquement l’émulateur de test connecté pendant l’instrumentation. Les tests manipulent un mémo de démonstration et des textes temporaires.
+Utiliser d’abord un émulateur x86_64 API 35 sur un profil de test vide et déverrouillé. Si possible, reprendre les tests sur API 26 pour le seuil de compatibilité et sur une version Android récente pour les rôles et les marges système. Laisser uniquement l’émulateur de test connecté pendant l’instrumentation. Les tests exigent un profil sans mémo et sans chapitre. Ils manipulent un mémo de démonstration et des textes temporaires. Préparer les deux JPEG avec la commande Playwright de la section 1 avant de compiler le paquet de tests. Installer et choisir sur ce profil une voix TTS française locale. L’émulateur de la CI utilise eSpeak NG 1.52.0. Sur un autre profil jetable, une voix différente peut modifier la durée du test.
+
+Le script `tests/ci-emulator.sh` est réservé aux machines hébergées par GitHub et s’arrête hors de cet environnement. Il attend un lanceur actif distinct de l’activité transitoire FallbackHome, initialise la voix locale, exécute les tests et réinstalle l’APK archivée. Il sélectionne les deux accueils tour à tour, vérifie le composant Android résolu et l’activité réellement active, puis conserve `home.png` dans les rapports. La sélection via la boîte de dialogue et le retour HyperOS demandent encore un essai manuel.
 
 ```bash
 adb devices -l
@@ -36,11 +40,15 @@ Vérifier le nombre de cas effectivement exécutés et les échecs dans `app/bui
 
 | Suite | Contrôles à retrouver dans le rapport |
 |---|---|
+| ModulesIntegrationTest | Depuis la carte Baka puis les raccourcis Documents et Opportunités, valider le retour à l’accueil, un calcul et le refus d’une durée nulle. |
+| MangaPlaybackTest | Transmettre les JPEG du canevas Chromium au point de retour Android du navigateur. Vérifier les quatre passages, la pause au deuxième, la reprise, l’enchaînement à la position mémorisée du chapitre suivant et la remise à zéro après la fin des deux lectures. |
 | HomeIntegrationTest | Tiroir, recherche vide de résultats, maintien de la requête après recréation, retour à l’accueil, ouverture du lecteur et menu de sélection du lanceur. |
 | AssistantIntegrationTest | Saisie clavier, annulation d’un appel préparé, permission micro inchangée, mémo après recréation, modification et effacement. La confirmation préalable de dictée est testée si le moteur local est disponible et le micro refusé. |
 | DocumentsIntegrationTest | OCR ML Kit sur la première image originale, enregistrement et recherche d’un texte, résultat vide, suppression confirmée. |
 | MangaChapterTest | Archive inversée, tri des pages, OCR ML Kit, ordre des quatre passages, relecture, correction, refus d’une correction obsolète et suppression de la progression. |
 | GeckoIntegrationTest | Démarrage du moteur privé et de l’extension embarquée, rejet d’une adresse HTTP et capture désactivée sans pages. |
+
+Le test audio emploie le moteur TTS du système et attend les callbacks de fin de synthèse du service de lecture. L’activité passe à l’arrière-plan après la reprise. La sortie sonore de l’émulateur est désactivée. Évaluer la prononciation, le volume, la latence perçue et le verrouillage sur un téléphone. La jonction entre le navigateur et l’application est réalisée par le test. La capture par une session Gecko réelle avec le site ouvert reste à essayer.
 
 Terminer par un lancement depuis l’icône et les parcours ci-dessous. Pour vérifier manuellement une APK sur un émulateur vierge, utiliser `adb install chemin/vers/app-debug.apk` puis `adb shell am start -W -n fr.baka.os/fr.mangavoice.app.BakaHomeActivity`. Une erreur de signature impose de vérifier la provenance et le certificat avant toute opération sur une installation existante.
 

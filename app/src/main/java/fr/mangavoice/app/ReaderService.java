@@ -85,7 +85,10 @@ public class ReaderService extends Service {
                     else {
                         index = 0;
                         String next = queue.complete(id);
-                        if (next.isEmpty()) stopPlayback();
+                        if (next.isEmpty()) {
+                            stopPlayback();
+                            queue.result(null);
+                        }
                         else prepare(next);
                     }
                 });
@@ -227,6 +230,7 @@ public class ReaderService extends Service {
     private void error(String message) {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show();
         stopPlayback();
+        queue.result(message);
     }
 
     private void save() {
@@ -284,6 +288,12 @@ public class ReaderService extends Service {
                 .setState(state,
                         PlaybackState.PLAYBACK_POSITION_UNKNOWN, playing ? 1f : 0f).build());
         startForeground(NOTIFICATION, notification());
+        if (!lines.isEmpty() && (!playing || !voices.isEmpty())) {
+            Library.Line line = lines.get(index);
+            String header = (playing ? "Lecture" : "Pause") + " · page " + line.page
+                    + " · passage " + (index + 1) + " / " + lines.size();
+            queue.progress(id, !playing, index + 1, header + "\n" + line.speaker + " · " + line.text);
+        }
     }
 
     @Override public void onDestroy() {

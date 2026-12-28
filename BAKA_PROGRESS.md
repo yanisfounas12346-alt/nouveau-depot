@@ -1,6 +1,6 @@
 # Suivi de Baka OS
 
-## Historique vérifié le 27 décembre 2026
+## Historique vérifié les 27 et 28 décembre 2026
 
 - `b9038d79f649610e6625a7379772aaea01476bfa` · premier lanceur facultatif et MangaVoice intégré. [CI réussie](https://github.com/yanisfounas12346-alt/nouveau-depot/actions/runs/52097088289).
 - `f13c058b7d54b0f32c3ab2ee9deb81cc8266125b` · recherche accessible, compteur, état vide et clavier masqué. [CI réussie](https://github.com/yanisfounas12346-alt/nouveau-depot/actions/runs/52139713359). Intégré avant alpha02. La recherche du tiroir gère aussi les accents.
@@ -13,13 +13,19 @@
 
 Nouvel accueil illustré, correctif du tiroir et des favoris, dictée avec préfixe facultatif et enchaînement local à la demande. L’arrêt ou l’annulation empêche un démarrage différé de la lecture après un import. ExifInterface passe à 1.4.2. La CI vérifie aussi la sélection et la restauration de l’accueil sur un émulateur jetable, même en cas d’échec de l’instrumentation. Tout échec reste bloquant.
 
+- `7d78854e0d20d84cf9a73de18f2d64f92f87b4a7` · [CI réussie](https://github.com/yanisfounas12346-alt/nouveau-depot/actions/runs/52147419462), [APK](https://github.com/yanisfounas12346-alt/nouveau-depot/actions/runs/52147419462/artifacts/17990114134) et [rapports](https://github.com/yanisfounas12346-alt/nouveau-depot/actions/runs/52147419462/artifacts/17991746289) téléchargés et contrôlés. SHA-256 APK `7e6cec10bed9016e90def17888fef70582ff0d4f2e786a5b181bf4c2aa5a3361`. Sept tests Android sur sept et 32 tests JVM sur 32, sans test ignoré. Lint sans erreur, 58 avertissements. Le tiroir, la restauration de la recherche et le retour sont fonctionnels sur API 35. L’extension en navigation privée démarre et refuse une adresse HTTP. L’installation et le lancement de Baka comme HOME ont réussi. L’accueil initial était encore `com.android.settings/.FallbackHome` au moment de la mesure. Ce retour ne démontre donc pas une restauration du lanceur habituel.
+
+## Alpha04 · 28 décembre 2026
+
+Date en français même si l’émulateur utilise l’anglais. Le lecteur indique la page, le passage, le personnage et le début du texte, conserve l’état de pause et signale les erreurs. La CI attend désormais un véritable lanceur système actif avant la sélection. Elle installe une voix française uniquement sur le profil de test. Deux nouveaux tests Android couvrent l’accès aux modules et le parcours des images capturées dans Chromium jusqu’à la synthèse Android et l’enchaînement. Le retour des images du navigateur est injecté par le test. La navigation complète sur un site autorisé dans GeckoView reste à évaluer.
+
 Le SHA de cet incrément est donné par `git log -1 --format=%H -- BAKA_PROGRESS.md`. Chaque archive CI de cette version inclut le SHA dans `commit.txt` et l’empreinte du binaire. Les contrôles locaux ci-dessous précèdent l’envoi. Consulter la [CI de la branche](https://github.com/yanisfounas12346-alt/nouveau-depot/actions/workflows/baka-os-apk.yml?query=branch%3Abaka-os) pour le résultat distant du même SHA.
 
 | Brique | État | Preuves et prochaine vérification |
 |---|---|---|
-| Accueil, recherche, favoris, dossiers, réglages | Compilée | Index et filtrage testés sur JVM. Essayer le rôle HOME, les gestes et le retour HyperOS. |
+| Accueil, recherche, favoris, dossiers, réglages | Accueil et recherche testés en intégration sur API 35 (7d78854) | Index et filtrage testés sur JVM. Vérifier les gestes, les dossiers et le retour HyperOS. |
 | MangaVoice | OCR et bibliothèque testés en intégration sur API 35 (b1e7652) | Archive inversée, deux pages, quatre dialogues ordonnés. Enchaînement de deux chapitres compilé et logique testée sur JVM. Vérifier le parcours complet sur le [chapitre original](tests/fixtures/chapitre/), de l’OCR à la reprise audio écran éteint. |
-| Extension de découverte | Testée en intégration sous Chromium | Deux JPEG, refus CORS, doublon et mutation finale. Le pont Gecko est simulé. Vérifier séparément GeckoView 162 sur Android. |
+| Extension de découverte | Testée en intégration sous Chromium | Deux JPEG, refus CORS, doublon et mutation finale. Le pont Gecko est simulé. Démarrage de GeckoView 162 et extension privée testés sur API 35 (7d78854). |
 | Moteur texte, mémo et assistant | Mémo et annulation de la préparation d’appel testés en intégration sur API 35 (b1e7652) | Commandes, erreurs et annulation testées sur JVM. Deux réponses françaises avec le moteur Linux et erreur factuelle sur un autre essai. [Mesures](docs/ARCHITECTURE.md). Tester l’import sur téléphone, la mémoire et le micro. |
 | Documents | Testée en intégration sur API 35 (b1e7652) | OCR, stockage, recherche et suppression. Valider le résumé sur téléphone. |
 | Opportunités | Compilée | Un scénario daté, calcul des frais, des pertes et du tarif horaire testé. Aucun suivi commercial en ligne. |
@@ -28,9 +34,9 @@ Le SHA de cet incrément est donné par `git log -1 --format=%H -- BAKA_PROGRESS
 
 ### Vérifications locales
 
-- `node tests/chapter-discovery.test.cjs` a passé 13 contrôles. `CHROMIUM=/usr/bin/chromium node tests/chapter-browser.test.cjs` a passé 4 scénarios Playwright.
-- `gradle :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug` a réussi. 32 tests JVM réussis. Lint a signalé 0 erreur et 58 avertissements, surtout des chaînes françaises à externaliser.
-- `apksigner verify --verbose --print-certs` a validé la signature debug v2. `aapt dump badging` confirme `fr.baka.os`, version 3, API 26 minimum, cible 35, ARM64 et x86_64. Bibliothèques natives compressées dans l’APK.
+- `node tests/chapter-discovery.test.cjs` a passé 13 contrôles. `CAPTURE_DIR=tests/fixtures/capture CHROMIUM=/usr/bin/chromium node tests/chapter-browser.test.cjs` a passé 4 scénarios Playwright.
+- `gradle :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug` a réussi. 33 tests JVM réussis. Lint a signalé 0 erreur et 58 avertissements, surtout des chaînes françaises à externaliser.
+- `apksigner verify --verbose --print-certs` a validé la signature debug v2. `aapt dump badging` confirme `fr.baka.os`, version 4, API 26 minimum, cible 35, ARM64 et x86_64. Bibliothèques natives compressées dans l’APK.
 - Pas de KVM sur la machine de compilation locale. Le workflow prévoit un émulateur API 35. Aucun résultat physique Redmi disponible.
 
 ### Suite

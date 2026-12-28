@@ -42,9 +42,65 @@ resolve_home() {
   adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN \
     -c android.intent.category.HOME | tail -1 | tr -d '\r'
 }
-original=$(resolve_home)
+home_resumed() {
+  adb shell dumpsys activity activities | grep -E 'ResumedActivity|topResumedActivity' | grep -F "${1%%/*}/"
+}
+# sys.boot_completed can precede both user unlock and the real HOME activity.
+adb shell input keyevent KEYCODE_HOME
+deadline=$((SECONDS + 120))
+while true; do
+  candidate=$(resolve_home)
+  case "$candidate" in
+    android/*|com.android.settings/*|fr.baka.os/*|*FallbackHome*|*ResolverActivity*|*setupwizard*) ;;
+    */*) if home_resumed "$candidate"; then break; fi ;;
+  esac
+  if (( SECONDS > deadline )); then
+    echo "Aucun lanceur Android opérationnel sur l’AVD. Dernière résolution : $candidate" >&2
+    adb shell cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME
+    exit 1
+  fi
+  sleep 2
+done
+original=$candidate
 echo "Accueil initial $original"
 [[ "$original" == */* && "$original" != android/* && "$original" != fr.baka.os/* ]]
+
+# eSpeak is a test dependency on this disposable AVD only. Its bundled French
+# dictionary must be extracted before any client connects to the TTS service.
+engine=com.reecedunn.espeak
+apk="$RUNNER_TEMP/espeak-1.52.0-signed.apk"
+curl --fail --location --silent --show-error --retry 3 --max-time 90 \
+  https://github.com/espeak-ng/espeak-ng/releases/download/1.52.0/espeak-1.52.0-signed.apk -o "$apk"
+printf '%s  %s\n' 741b46abf84d843f9b0cce80136f60ffee9b9fe591601b9701aa2a9ff99c9ddf "$apk" | sha256sum --check
+"$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$apk"
+python3 - "$apk" <<'PY'
+import io
+import sys
+import zipfile
+
+with zipfile.ZipFile(sys.argv[1]) as apk:
+    apk.getinfo("lib/x86_64/libttsespeak.so")
+    with zipfile.ZipFile(io.BytesIO(apk.read("res/t8.zip"))) as data:
+        for item in ("fr_dict", "lang/roa/fr"):
+            if not data.read("espeak-ng-data/" + item):
+                raise SystemExit("Ressource française vide : " + item)
+PY
+adb install "$apk"
+adb shell am start -W -n "$engine/.DownloadVoiceData"
+# am start -W waits for launch, while DownloadVoiceData finishes asynchronously.
+deadline=$((SECONDS + 90))
+until home_resumed "$original"; do
+  if (( SECONDS > deadline )); then
+    echo "L’installation des voix eSpeak ne s’est pas terminée." >&2
+    exit 1
+  fi
+  sleep 1
+done
+adb shell cmd package query-services --brief -a android.intent.action.TTS_SERVICE -p "$engine" | grep -F "$engine/"
+adb shell settings put secure tts_default_synth "$engine"
+adb shell settings put secure tts_default_locale "$engine:fr_FR"
+[[ "$(adb shell settings get secure tts_default_synth | tr -d '\r')" == "$engine" ]]
+[[ "$(adb shell settings get secure tts_default_locale | tr -d '\r')" == "$engine:fr_FR" ]]
 tests=0
 gradle --no-daemon :app:connectedDebugAndroidTest || tests=$?
 # Gradle removes the test installation. Check the actual archived APK and both HOME choices.
@@ -73,6 +129,6 @@ adb shell cmd package set-home-activity "$original"
 wait_for_home "$original"
 adb shell input keyevent KEYCODE_HOME
 sleep 2
-adb shell dumpsys activity activities | grep -E 'ResumedActivity|topResumedActivity' | grep -F "${original%%/*}/"
+home_resumed "$original"
 # Preserve any instrumentation failure even if both launcher switches succeeded.
 exit "$tests"

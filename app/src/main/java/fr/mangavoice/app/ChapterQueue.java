@@ -5,13 +5,36 @@ import java.util.Set;
 
 /** Main-thread state shared by the reader and resumed MangaVoice screens in this process. */
 final class ChapterQueue {
+    enum State { IDLE, PREPARING, PLAYING, PAUSED, FINISHED, ERROR }
     private final Set<Runnable> observers = new HashSet<>();
     private String current = "", next = "";
+    private State state = State.IDLE;
+    private String detail = "";
+    private int position;
     private long revision;
 
     String current() { return current; }
     String next() { return next; }
     long revision() { return revision; }
+    State state() { return state; }
+    String detail() { return detail; }
+    int position() { return position; }
+
+    // A passage change must not invalidate an open picker for the same chapter.
+    void progress(String id, boolean paused, int number, String text) {
+        if (current.isEmpty() || !current.equals(id)) return;
+        state = paused ? State.PAUSED : State.PLAYING;
+        position = number;
+        detail = text;
+        notifyViews();
+    }
+
+    void result(String error) {
+        if (!current.isEmpty()) return;
+        state = error == null ? State.FINISHED : State.ERROR;
+        detail = error == null ? "Lecture terminée" : error;
+        notifyViews();
+    }
 
     void observe(Runnable listener) {
         observers.add(listener);
@@ -23,6 +46,9 @@ final class ChapterQueue {
     void start(String id) {
         current = id;
         next = "";
+        state = id.isEmpty() ? State.IDLE : State.PREPARING;
+        detail = id.isEmpty() ? "" : "Préparation de la lecture…";
+        position = 0;
         changed();
     }
 
@@ -60,6 +86,10 @@ final class ChapterQueue {
 
     private void changed() {
         revision++;
-        for (Runnable observer : observers) observer.run();
+        notifyViews();
+    }
+
+    private void notifyViews() {
+        for (Runnable observer : new HashSet<>(observers)) observer.run();
     }
 }

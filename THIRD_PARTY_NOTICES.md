@@ -1,6 +1,6 @@
 # Baka OS — composants tiers
 
-Inventaire des dépendances directes de l’application et des outils de test au 27 décembre 2026. Pour les décisions techniques et les contrôles sur téléphone, consulter [l’architecture](docs/ARCHITECTURE.md).
+Inventaire des dépendances directes de l’application et des outils de test au 28 décembre 2026. Pour les décisions techniques et les contrôles sur téléphone, consulter [l’architecture](docs/ARCHITECTURE.md).
 
 ## Composants de l’application
 
@@ -29,6 +29,8 @@ Google et contributeurs, `com.google.ai.edge.litertlm:litertlm-android:0.21.0`, 
 Les poids du modèle texte sont importés séparément. [Qwen3-0.6B](https://huggingface.co/Qwen/Qwen3-0.6B), équipe Qwen, et [conversion INT4 LiteRT Community](https://huggingface.co/litert-community/Qwen3-0.6B-int4/tree/677c3daa175e7950962460ef052355a7f92e3049), sous [Apache License 2.0](https://huggingface.co/Qwen/Qwen3-0.6B/blob/main/LICENSE). La révision, la taille et l’empreinte du fichier sont indiquées dans [l’architecture](docs/ARCHITECTURE.md#profil-initial-et-vérification). Les voix Android et packs de dictée sont fournis séparément par le système ou le moteur installé par l’utilisateur.
 
 ## Dépendances de test
+
+La CI utilise sur l’émulateur jetable l’[APK officiel eSpeak NG 1.52.0](https://github.com/espeak-ng/espeak-ng/releases/tag/1.52.0) pour sa synthèse française hors ligne. [Sources et licence GPL version 3 ou ultérieure](https://github.com/espeak-ng/espeak-ng/tree/1.52.0). Le script vérifie le SHA-256 `741b46abf84d843f9b0cce80136f60ffee9b9fe591601b9701aa2a9ff99c9ddf`, la signature Android et la présence du dictionnaire français. Aucun composant eSpeak n’est intégré à Baka OS ni redistribué dans ses archives.
 
 - Playwright 1.62.1, [Microsoft](https://github.com/microsoft/playwright), Apache 2.0. Le test Chromium emploie les pages CC0 du dépôt.
 - JUnit 4.13.2, [Eclipse Public License 1.0](https://github.com/junit-team/junit4/blob/r4.13.2/LICENSE-junit.txt).

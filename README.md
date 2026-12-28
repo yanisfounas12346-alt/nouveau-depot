@@ -1,4 +1,4 @@
-# Baka OS · 0.1.0-alpha03
+# Baka OS · 0.1.0-alpha04
 
 Lanceur Android facultatif en français, avec assistant, documents et lecteur MangaVoice. L’application `fr.baka.os` fonctionne aussi depuis son icône. Android 8 ou ultérieur et système 64 bits ARM64 ou x86_64 requis. La compatibilité avec chaque modèle Redmi reste à mesurer.
 
@@ -17,7 +17,7 @@ La désinstallation efface les données privées, les chapitres, les documents e
 - **Baka** comprend « heure », « ouvre Photos », « réglages » et « aide ». La dictée démarre sur demande avec un moteur local compatible dès Android 12. L’option **Dire « Baka » puis une demande** écoute une seule phrase, pendant 30 secondes au maximum. Relire le texte avant de l’envoyer. Le micro est révocable dans les autorisations Android. Les brouillons et le clavier téléphonique passent par une confirmation puis par l’application système. Le mémo est enregistré explicitement et exportable.
 - **Modèle facultatif**. Ouvrir **Baka → Gérer le modèle**. Le navigateur propose Qwen3 0,6B INT4, 331 Mio sous Apache 2.0. Revenir dans Baka et sélectionner le fichier. L’application vérifie sa taille et son empreinte avant installation. Compter environ 700 Mio pour les deux copies et au moins 3 Gio de RAM disponible au lancement. Les réponses peuvent contenir des erreurs. Les commandes locales restent disponibles sans modèle.
 - **Documents** extrait le texte d’une image choisie, jusqu’à 16 Mio. Relire avant d’enregistrer. Recherche locale dans 50 textes au maximum. Le résumé facultatif traite seulement le début du texte.
-- **MangaVoice** accepte images, CBZ et ZIP autorisés. Installer une voix française hors ligne dans Android. Importer le chapitre de test, vérifier les passages via **Texte**, corriger si besoin puis écouter. Pendant la lecture ou une pause, **Choisir le chapitre suivant** permet d’enchaîner une seule fois sur un chapitre déjà importé à sa position enregistrée. Annuler le choix ou arrêter la lecture pour y renoncer. La capture web HTTPS repose sur GeckoView et respecte CORS. La détection peut manquer des pages différées. Aucun site tiers validé.
+- **MangaVoice** accepte images, CBZ et ZIP autorisés. Installer une voix française hors ligne dans Android. Importer le chapitre de test, vérifier les passages via **Texte**, corriger si besoin puis écouter. Le lecteur affiche la page, le passage, le personnage et le début du texte pendant l’écoute et les pauses. Pendant la lecture ou une pause, **Choisir le chapitre suivant** permet d’enchaîner une seule fois sur un chapitre déjà importé à sa position enregistrée. Annuler le choix ou arrêter la lecture pour y renoncer. La capture web HTTPS repose sur GeckoView et respecte CORS. La détection peut manquer des pages différées. Aucun site tiers validé.
 - **Opportunités** simule le coût et la marge d’une prestation de transcription. Le barème est sourcé et daté. Le tarif, la demande et le temps de travail sont des hypothèses. Aucune vente automatique.
 
 ## Confidentialité et limites
@@ -25,6 +25,8 @@ La désinstallation efface les données privées, les chapitres, les documents e
 L’OCR embarqué traite les images sur le téléphone. ML Kit peut envoyer des métriques techniques à Google. Les fournisseurs de fichiers, les navigateurs et les moteurs vocaux sont des logiciels distincts. Pour les fichiers MangaVoice, un serveur de vision HTTPS configuré manuellement peut recevoir les images, le texte et du contexte si l’option est cochée pour cet import. Les captures Gecko suivent le parcours OCR local. Effacer l’adresse et le modèle dans les réglages de MangaVoice pour oublier le serveur.
 
 La vision locale, l’identification automatique persistante des personnages, l’écoute permanente et le préchargement web de chapitres restent à développer. La qualité audio, le verrouillage de l’écran et les performances sous HyperOS demandent un essai physique. Voir [le suivi](BAKA_PROGRESS.md), [le protocole de test](docs/TEST_PLAN.md), [les décisions techniques](docs/ARCHITECTURE.md) et [les licences](THIRD_PARTY_NOTICES.md).
+
+Le [protocole de validation](docs/TEST_PLAN.md) distingue le test de l’extension privée Gecko, la capture dans Chromium et l’écoute sur émulateur. Les tests Android nécessitent un profil jetable, les deux JPEG générés par Playwright et une voix française hors connexion.
 
 ## Compiler et signer
 
