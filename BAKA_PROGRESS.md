@@ -1,5 +1,11 @@
 # Suivi de Baka OS
 
+## 29 décembre 2026 · alpha05 · initialisation de l’émulateur
+
+- `e95214cfa4867b3ff13833bdd2ad4ae167e7433b` · [run 52584609609](https://github.com/yanisfounas12346-alt/nouveau-depot/actions/runs/52584609609). Compilation, tests JVM, lint, signature, 13 contrôles JS et 8 scénarios Chromium réussis, dont 15 images chargées et un témoin différé. Échec avant instrumentation. À 18 h 26 UTC, le journal indique `Accueil initial com.google.android.googlesdksetup/.DefaultActivity`. Cette activité d’initialisation temporaire a disparu avant le contrôle suivant. Le script attendait donc son retour après eSpeak.
+- Correction isolée. Exclure aussi sdksetup puis confirmer deux fois le lanceur actif et résolu. Garder l’écran de l’émulateur allumé, tracer les activités lors d’un échec et rejouer la suite entière. La vérification de la voix locale, le changement de lanceur dans les deux sens et les tests précédents restent obligatoires.
+- À vérifier après le run correctif. Protection du lot en cas de rotation ou d’actualisation, rectangles très fins et commande de désactivation du modèle texte pour les petits appareils.
+
 ## 29 décembre 2026 · alpha05 · validation des zones
 
 - Alpha04 `25080dbf7f6a79f9fd294ad0dde8dac559e6b42f`, [CI réussie](https://github.com/yanisfounas12346-alt/nouveau-depot/actions/runs/52269717554). 33 tests JVM, 9 tests Android, 13 contrôles JavaScript et 4 scénarios Chromium. Départ alpha05 au SHA `3fa73363f7415d5a420fb3dfc3f935ca0f85c980` avec le plan priorisé et [CI réussie](https://github.com/yanisfounas12346-alt/nouveau-depot/actions/runs/52467501217).

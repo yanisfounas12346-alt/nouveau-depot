@@ -34,6 +34,7 @@ until [[ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '
   sleep 2
 done
 adb devices -l
+adb shell svc power stayon true
 for setting in window_animation_scale transition_animation_scale animator_duration_scale; do
   adb shell settings put global "$setting" 0
 done
@@ -51,8 +52,13 @@ deadline=$((SECONDS + 120))
 while true; do
   candidate=$(resolve_home)
   case "$candidate" in
-    android/*|com.android.settings/*|fr.baka.os/*|*FallbackHome*|*ResolverActivity*|*setupwizard*) ;;
-    */*) if home_resumed "$candidate"; then break; fi ;;
+    android/*|com.android.settings/*|fr.baka.os/*|*FallbackHome*|*ResolverActivity*|*setupwizard*|*sdksetup*) ;;
+    */*)
+      # A first-boot setup activity can temporarily be both resolved HOME and resumed.
+      if home_resumed "$candidate"; then
+        sleep 2
+        if [[ "$(resolve_home)" == "$candidate" ]] && home_resumed "$candidate"; then break; fi
+      fi ;;
   esac
   if (( SECONDS > deadline )); then
     echo "Aucun lanceur Android opérationnel sur l’AVD. Dernière résolution : $candidate" >&2
@@ -91,7 +97,8 @@ adb shell am start -W -n "$engine/.DownloadVoiceData"
 deadline=$((SECONDS + 90))
 until home_resumed "$original"; do
   if (( SECONDS > deadline )); then
-    echo "L’installation des voix eSpeak ne s’est pas terminée." >&2
+    echo "Retour après installation eSpeak non confirmé. Attendu $original, obtenu $(resolve_home)" >&2
+    adb shell dumpsys activity activities | grep -E 'ResumedActivity|topResumedActivity' || true
     exit 1
   fi
   sleep 1
