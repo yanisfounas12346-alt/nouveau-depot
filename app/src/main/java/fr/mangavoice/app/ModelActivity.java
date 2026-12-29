@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.io.*;
@@ -17,6 +18,9 @@ import java.util.concurrent.Executors;
 
 public final class ModelActivity extends BakaUi {
     private static final int PICK = 42;
+    static boolean lightMode(android.content.Context context) {
+        return context.getSharedPreferences("assistant_options", MODE_PRIVATE).getBoolean("light_mode",false);
+    }
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private File target;
     private TextView status;
@@ -28,6 +32,17 @@ public final class ModelActivity extends BakaUi {
         super.onCreate(state);
         target = new File(getNoBackupFilesDir(), ModelFile.NAME);
         LinearLayout l = page("Modèle de texte");
+        CheckBox light = new CheckBox(this);
+        light.setText("Mode léger · désactiver Qwen");
+        light.setTextColor(INK);
+        light.setTextSize(17);
+        light.setChecked(lightMode(this));
+        light.setOnCheckedChangeListener((view,enabled) ->
+                getSharedPreferences("assistant_options",MODE_PRIVATE).edit().putBoolean("light_mode",enabled).apply());
+        l.addView(light);
+        l.addView(label("Garde le fichier sans charger le modèle. Les commandes locales, l’OCR et "
+                + "la lecture audio restent disponibles. Décoche pour réactiver les réponses de Qwen.", 15, SOFT));
+        gap(l, 18);
         l.addView(label("Qwen3 0,6B · INT4 · CPU", 21, ACCENT));
         gap(l, 8);
         l.addView(label("Optionnel · 331,2 Mio · Apache 2.0\nSource : litert-community sur Hugging Face. " +

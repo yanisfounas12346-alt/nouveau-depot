@@ -21,6 +21,10 @@ import org.junit.runner.RunWith;
 
 import static androidx.test.espresso.Espresso.onView;
 import static androidx.test.espresso.action.ViewActions.click;
+import static androidx.test.espresso.action.ViewActions.scrollTo;
+import static androidx.test.espresso.matcher.RootMatchers.isDialog;
+import static androidx.test.espresso.matcher.ViewMatchers.isDisplayed;
+import static androidx.test.espresso.assertion.ViewAssertions.matches;
 import static androidx.test.espresso.matcher.ViewMatchers.withText;
 import static org.junit.Assert.*;
 
@@ -34,9 +38,26 @@ public class AssistedCaptureTest {
     private Button basket;
     private String token;
 
+    private void press(String text) {
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        try {
+            androidx.test.espresso.ViewInteraction button=onView(withText(text)).inRoot(isDialog());
+            if(text.equals("Zoom +") || text.equals("Tout"))button.perform(scrollTo());
+            button.check(matches(isDisplayed())).perform(click());
+        } catch (RuntimeException | AssertionError failure) {
+            throw new AssertionError("Action "+text+" : "+failure,failure);
+        }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+    }
+
     private void command() throws Exception {
         JSONObject report=new JSONObject().put("scrollId",1).put("revision",1);
-        screen.onActivity(a->token=zones.command(report).optString("zone"));
+        screen.onActivity(a->{
+            assertTrue("Aperçu attendu",zones.pending());
+            JSONObject command=zones.command(report);
+            assertNotNull("Commande absente",command);
+            token=command.optString("zone");
+        });
         assertFalse(token.isEmpty());
     }
 
@@ -47,7 +68,7 @@ public class AssistedCaptureTest {
         screen.onActivity(a->zones.receive(data).accept(value->{
             result.set(Boolean.TRUE.equals(value));done.countDown();
         },error->done.countDown()));
-        assertTrue(done.await(10,TimeUnit.SECONDS));
+        assertTrue("Accusé de réception absent pour "+type,done.await(15,TimeUnit.SECONDS));
         return result.get();
     }
 
@@ -80,17 +101,28 @@ public class AssistedCaptureTest {
                 zones.ready(URL,true);
                 zones.ask(0,0);
             });
-            onView(withText("Voir l’aperçu")).perform(click());
+            press("Voir l’aperçu");
             preview(jpeg);
-            onView(withText("Rejeter")).perform(click());
+            press("Rejeter");
             InstrumentationRegistry.getInstrumentation().waitForIdleSync();
             screen.onActivity(a->{assertEquals(0,zones.count());zones.ask(0,0);});
             preview(jpeg);
-            onView(withText("Zoom +")).perform(click());
-            onView(withText("Tout")).perform(click());
-            onView(withText("Valider")).perform(click());
-            screen.onActivity(a->{assertEquals(1,zones.count());basket.performClick();});
-            onView(withText("Valider et lire")).perform(click());
+            press("Zoom +");
+            press("Tout");
+            press("Valider");
+            AtomicBoolean navigated=new AtomicBoolean();
+            screen.onActivity(a->{
+                assertEquals(1,zones.count());
+                zones.confirmDiscard(()->navigated.set(true));
+            });
+            press("Conserver");
+            screen.onActivity(a->{
+                assertFalse(navigated.get());
+                assertEquals(1,zones.count());
+                assertTrue(basket.isEnabled());
+                assertTrue(basket.performClick());
+            });
+            press("Valider et lire");
             android.app.Instrumentation.ActivityResult returned=screen.getResult();
             assertEquals(Activity.RESULT_OK,returned.getResultCode());
             Intent data=returned.getResultData();

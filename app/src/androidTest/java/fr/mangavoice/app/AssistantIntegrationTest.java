@@ -31,6 +31,23 @@ public class AssistantIntegrationTest {
         onView(withText("Envoyer")).perform(scrollTo(), click());
     }
 
+    @Test public void lightModePersistsAcrossScreens() {
+        SharedPreferences options=app().getSharedPreferences("assistant_options",Context.MODE_PRIVATE);
+        boolean previous=ModelActivity.lightMode(app());
+        try {
+            options.edit().putBoolean("light_mode",false).apply();
+            try(ActivityScenario<ModelActivity> screen=ActivityScenario.launch(ModelActivity.class)){
+                onView(withText("Mode léger · désactiver Qwen")).perform(scrollTo(),click());
+                assertTrue(ModelActivity.lightMode(app()));
+            }
+            try(ActivityScenario<BakaAssistantActivity> screen=ActivityScenario.launch(BakaAssistantActivity.class)){
+                onView(withSubstring("Mode léger · commandes locales")).perform(scrollTo()).check(matches(isDisplayed()));
+                send("Que lis-tu ?");
+                onView(withSubstring("Mode léger actif.")).check(matches(withSubstring("Gérer le modèle")));
+            }
+        } finally {options.edit().putBoolean("light_mode",previous).apply();}
+    }
+
     @Test public void keyboardAndCancellationWorkWithoutMicrophonePermission() {
         int initial = app().checkSelfPermission(Manifest.permission.RECORD_AUDIO);
         try (ActivityScenario<BakaAssistantActivity> screen = ActivityScenario.launch(BakaAssistantActivity.class)) {

@@ -44,6 +44,8 @@ public class ZonePlanTest {
     @Test public void tallPagesPreserveSmallPrintWithinBitmapBudget() {
         assertEquals(1,ZonePlan.sample(1200,48000));
         assertEquals(2,ZonePlan.sample(1441,2200));
+        assertEquals(1,ZonePlan.sample(1600,48));
+        assertEquals(1,ZonePlan.sample(2600,32));
         assertEquals(4,ZonePlan.sample(5000,45000));
         assertTrue(4L*ZonePlan.WIDTH*ZonePlan.BAND<9L*1024*1024);
         assertThrows(IllegalArgumentException.class,()->ZonePlan.sample(1,Integer.MAX_VALUE));

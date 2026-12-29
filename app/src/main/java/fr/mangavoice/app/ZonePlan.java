@@ -52,6 +52,8 @@ final class ZonePlan {
         if (w<1 || h<1 || w>100000 || h>100000) throw new IllegalArgumentException("Image trop grande");
         int sample=1;
         while (w>WIDTH*sample || h>60000*sample) sample*=2;
+        // ML Kit requires both dimensions >= 32. A thin JPEG can stay at native resolution.
+        if (w<=2600 && h<=2600 && Math.min(w,h)/sample<32) return 1;
         return sample;
     }
 }

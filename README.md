@@ -4,13 +4,13 @@ Lanceur Android facultatif en français, avec assistant, documents et lecteur Ma
 
 ## Lire uniquement les zones validées
 
-1. Dans **MangaVoice → Navigateur · zones OCR**, ouvrir une page HTTPS que tu es autorisé à traiter. Le modèle Qwen de l’assistant est facultatif. Pour libérer l’espace de sa copie locale, ouvrir **Gérer le modèle → Supprimer la copie de Baka** dans l’assistant.
+1. Dans **MangaVoice → Navigateur · zones OCR**, ouvrir une page HTTPS que tu es autorisé à traiter. L’OCR fonctionne sans Qwen. Dans **Baka → Gérer le modèle**, cocher **Mode léger · désactiver Qwen** pour conserver les commandes locales sans charger le modèle de texte. Ce réglage conserve le fichier. **Supprimer la copie de Baka** libère son espace de stockage.
 2. Centrer une image puis toucher **Zone OCR**. Pour examiner une image chargée entière, choisir son numéro dans **Pages détectées**. Une image incertaine ailleurs peut bloquer la lecture du lot complet. Les deux parcours de sélection restent accessibles.
 3. Toucher **Voir l’aperçu**. Glisser les coins pour garder les bulles entières. **Zoom +** agrandit l’aperçu, **Tout** rétablit le cadre initial. **Valider** ajoute une zone, **Rejeter** efface l’essai. Un deuxième appui confirme un risque de lacune ou de chevauchement.
 4. Faire défiler à la main et recommencer. Avec l’option d’aperçu après défilement, attendre l’arrêt du mouvement. Chaque zone reste à valider. **Mes zones** affiche l’ordre et permet de retirer la dernière sélection.
 5. Choisir **Mes zones → Valider et lire** pour lancer l’OCR local et la voix française. Chaque zone correspond à un numéro dans le chapitre. Contrôler le texte et les erreurs de lecture dans **Texte**.
 
-La sélection est temporaire. Terminer le lot avant une actualisation, un changement de page web ou une rotation. Pour les très longues images, travailler en plusieurs extraits et vérifier les jonctions. Le navigateur doit pouvoir lire les pixels de l’image. Si le site les bloque, utiliser l’import d’un fichier autorisé. Aucun test sur un site tiers ni sur un Redmi physique ne confirme encore ce parcours.
+La sélection est temporaire. Terminer le lot avant de quitter le lecteur. **Actualiser** et **Ouvrir** demandent confirmation avant d’effacer les extraits. Android peut mettre fin à la session sous pression mémoire. Pour les très longues images, travailler en plusieurs extraits et vérifier les jonctions. Le navigateur doit pouvoir lire les pixels de l’image. Si le site les bloque, utiliser l’import d’un fichier autorisé. Aucun test sur un site tiers ni sur un Redmi physique ne confirme encore ce parcours.
 
 ## Essayer sur un téléphone
 

@@ -1,5 +1,11 @@
 # Suivi de Baka OS
 
+## 29 décembre 2026 · alpha05 · fiabilisation de la validation et mode léger
+
+- `baf99dfcd2f1306f1eacd1e3c6360c5ab0953bd3` · [run 52586040771](https://github.com/yanisfounas12346-alt/nouveau-depot/actions/runs/52586040771). L’émulateur retrouve Nexus Launcher et les deux changements d’accueil réussissent. 37 tests JVM, 13 contrôles JS et 8 scénarios Chromium réussis. Lint sans erreur, 86 avertissements. Sur Android, 10 réussites sur 11. Le test de lecture par bandes, la synthèse française et l’enchaînement réussissent. Échec de `AssistedCaptureTest.onlyApprovedBoxesReachTheReader`, sans détail dans le résumé initial.
+- Correctifs à vérifier. Dialogues défilables, attente des actions de validation et ciblage de chaque boîte de dialogue dans Espresso, traces d’échec XML enrichies. Conservation du lot en rotation courante, confirmation avant actualisation ou ouverture, protection des cadres fins de 32 pixels lors de la réduction. Option persistante de désactivation de Qwen sans effacer le fichier et indication dans l’assistant. Les commandes et l’OCR local restent indépendants.
+- La totalité des suites doit être rejouée sur ce commit. Après succès, validation manuelle indispensable sur Redmi pour la mémoire, les interactions GeckoView, le découpage et l’écoute réelle. Aucun résultat de performance physique à ce stade.
+
 ## 29 décembre 2026 · alpha05 · initialisation de l’émulateur
 
 - `e95214cfa4867b3ff13833bdd2ad4ae167e7433b` · [run 52584609609](https://github.com/yanisfounas12346-alt/nouveau-depot/actions/runs/52584609609). Compilation, tests JVM, lint, signature, 13 contrôles JS et 8 scénarios Chromium réussis, dont 15 images chargées et un témoin différé. Échec avant instrumentation. À 18 h 26 UTC, le journal indique `Accueil initial com.google.android.googlesdksetup/.DefaultActivity`. Cette activité d’initialisation temporaire a disparu avant le contrôle suivant. Le script attendait donc son retour après eSpeak.

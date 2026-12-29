@@ -30,6 +30,14 @@ final class ZoneCropView extends View {
 
     Rect selected() { return new Rect(crop); }
 
+    @Override protected void onConfigurationChanged(android.content.res.Configuration config) {
+        super.onConfigurationChanged(config);
+        if (getLayoutParams()!=null) {
+            getLayoutParams().height=Math.max(1,(int)(getResources().getDisplayMetrics().heightPixels*.43f));
+            requestLayout();
+        }
+    }
+
     void reset() {
         crop.set(0, 0, width, height);
         zoom = 1;

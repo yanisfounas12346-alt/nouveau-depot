@@ -125,7 +125,11 @@ for label, folder in [('JVM', 'test-results/testDebugUnitTest'),
     for (suite, name), case in cases.items():
         outcome = next((node for node in case if node.tag in ('failure','error','skipped')), None)
         if outcome is not None:
-            print(label, suite, name, outcome.tag, str(outcome.get('message', ''))[:350])
+            detail = (outcome.get('message') or '') + ' ' + (outcome.text or '')
+            print(label, suite, name, outcome.tag, detail.strip()[:550])
+            for line in detail.splitlines():
+                if 'at fr.mangavoice.app.' in line:
+                    print('  ', line.strip()[:240])
         elif suite and suite.endswith(('StripOcrTest','AssistedCaptureTest','ZonePlanTest')):
             print(label, suite, name, 'OK')
 lint = Path('app/build/reports/lint-results-debug.xml')

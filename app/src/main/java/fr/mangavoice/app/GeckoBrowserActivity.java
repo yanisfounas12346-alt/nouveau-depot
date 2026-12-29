@@ -87,7 +87,9 @@ public final class GeckoBrowserActivity extends Activity {
         root.addView(gecko,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout actions=new LinearLayout(this);
         actions.addView(button("Pages détectées",this::showPages),new LinearLayout.LayoutParams(0,-2,1));
-        actions.addView(button("Actualiser",()->{if(session!=null&&!currentUrl.isEmpty())session.reload();}),new LinearLayout.LayoutParams(0,-2,1));
+        actions.addView(button("Actualiser",()->zones.confirmDiscard(()->{
+            if(session!=null&&!currentUrl.isEmpty())session.reload();
+        })),new LinearLayout.LayoutParams(0,-2,1));
         root.addView(actions);
         LinearLayout selection=new LinearLayout(this);
         Button frame=button("Zone OCR",()->{}), basket=button("Mes zones",()->{});
@@ -108,6 +110,10 @@ public final class GeckoBrowserActivity extends Activity {
                     if(isHttps(url)){if(!sameDocument(currentUrl,url))resetDetection();currentUrl=url;address.setText(url);}else{currentUrl="";resetDetection();}
                 }
                 @Override public GeckoResult<AllowOrDeny> onLoadRequest(GeckoSession s,LoadRequest request){
+                    if(zones.count()>0 && !sameDocument(request.uri,currentUrl)){
+                        status.setText("Termine ou efface le lot dans Mes zones avant de changer de page.");
+                        return GeckoResult.fromValue(AllowOrDeny.DENY);
+                    }
                     boolean allowed=isHttps(request.uri)||"about:blank".equals(request.uri);
                     if(!allowed)status.setText("Navigation bloquée : adresse non HTTPS");
                     return GeckoResult.fromValue(allowed?AllowOrDeny.ALLOW:AllowOrDeny.DENY);
@@ -364,7 +370,7 @@ public final class GeckoBrowserActivity extends Activity {
         address.clearFocus();
         InputMethodManager keyboard=(InputMethodManager)getSystemService(Context.INPUT_METHOD_SERVICE);
         if(keyboard!=null)keyboard.hideSoftInputFromWindow(address.getWindowToken(),0);
-        resetDetection();currentUrl=url;session.loadUri(url);
+        zones.confirmDiscard(()->{resetDetection();currentUrl=url;session.loadUri(url);});
     }
     private void back(){
         if(zones.active()){zones.confirmDiscard();return;}

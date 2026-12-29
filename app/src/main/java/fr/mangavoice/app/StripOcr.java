@@ -59,6 +59,7 @@ final class StripOcr implements AutoCloseable {
             Rect area=crop==null?new Rect(0,0,w,h):new Rect(crop[0],crop[1],crop[2],crop[3]);
             BitmapFactory.Options options=new BitmapFactory.Options();
             int sample=ZonePlan.sample(area.width(),area.height());
+            if(Math.min(area.width(),area.height())/sample<32)return new ArrayList<>();
             options.inSampleSize=sample;
             int height=(area.height()+sample-1)/sample;
             int step=ZonePlan.BAND-ZonePlan.OVERLAP;

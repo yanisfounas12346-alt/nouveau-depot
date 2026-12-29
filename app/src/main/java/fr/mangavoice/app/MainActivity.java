@@ -56,7 +56,7 @@ public final class MainActivity extends BakaUi {
     root.addView(label("Tes chapitres à écouter", 20, INK));
     gap(root, 6);
     root.addView(label("Importe des images, un CBZ ou un ZIP. Le téléphone extrait le texte "
-        + "et le lit avec une voix française hors ligne.", 15, SOFT));
+        + "et le lit avec une voix française hors ligne. Qwen est facultatif.", 15, SOFT));
     gap(root, 16);
     add = button("Importer un chapitre", true, () -> {
       if (busy) {

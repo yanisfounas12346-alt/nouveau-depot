@@ -250,8 +250,10 @@ final class AssistedCapture {
         form.addView(hint);
         String request=token;
         int page=metadata.optInt("order");
+        ScrollView viewport=new ScrollView(host);
+        viewport.addView(form);
         AlertDialog view=new AlertDialog.Builder(host).setTitle("Zone "+(count()+1)+(page>0?" · image "+page:""))
-                .setView(form).setNegativeButton("Rejeter",null).setPositiveButton("Valider",null).create();
+                .setView(viewport).setNegativeButton("Rejeter",null).setPositiveButton("Valider",null).create();
         dialog=view;
         view.setOnDismissListener(d->{
             bitmap.recycle();
@@ -335,12 +337,17 @@ final class AssistedCapture {
         host.setResult(Activity.RESULT_OK,data);host.finish();
     }
 
-    void confirmDiscard(){
+    void confirmDiscard(){ confirmDiscard(()->{}); }
+
+    void confirmDiscard(Runnable after){
+        if(!active()){after.run();return;}
         if(pending())fail("Aperçu annulé.");
-        if(count()==0){clear();return;}
+        if(count()==0){clear();after.run();return;}
         show(new AlertDialog.Builder(host).setTitle("Effacer les zones ?")
                 .setMessage("Les extraits temporaires de ce lot seront supprimés.")
-                .setNegativeButton("Conserver",null).setPositiveButton("Effacer",(d,i)->clear()).create());
+                .setNegativeButton("Conserver",null).setPositiveButton("Effacer",(d,i)->{
+                    clear();after.run();
+                }).create());
     }
 
     private void fail(String reason){

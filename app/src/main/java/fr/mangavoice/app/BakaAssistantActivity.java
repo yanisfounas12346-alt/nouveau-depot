@@ -142,14 +142,16 @@ public final class BakaAssistantActivity extends BakaUi {
 
     @Override protected void onStart() {
         super.onStart();
-        conversation.attach(new BakaTextEngine(getApplicationContext()));
+        if (ModelActivity.lightMode(this)) conversation.detach();
+        else conversation.attach(new BakaTextEngine(getApplicationContext()));
     }
 
     @Override protected void onResume() {
         super.onResume();
         resumed = true;
         canDictate = speech.available();
-        mode.setText((conversation.available() ? "Modèle local et commandes" : "Commandes locales sans IA")
+        mode.setText((ModelActivity.lightMode(this) ? "Mode léger · commandes locales"
+                : conversation.available() ? "Modèle local et commandes" : "Commandes locales sans IA")
                 + (canDictate ? "" : "\nDictée locale indisponible sur cet appareil"));
         updateStatus(status.getText().toString());
     }
@@ -232,8 +234,10 @@ public final class BakaAssistantActivity extends BakaUi {
     }
 
     private void ask(String question) {
-        if (!conversation.available()) {
-            reply("Aucun modèle texte disponible. Les commandes locales fonctionnent.\n\n" + HELP);
+        if (ModelActivity.lightMode(this) || !conversation.available()) {
+            reply((ModelActivity.lightMode(this)
+                    ? "Mode léger actif. Tu peux réactiver Qwen dans Gérer le modèle."
+                    : "Aucun modèle texte disponible. Les commandes locales fonctionnent.") + "\n\n" + HELP);
             return;
         }
         generating = true;
@@ -244,7 +248,7 @@ public final class BakaAssistantActivity extends BakaUi {
             @Override public void failure(LocalAiEngine.Error error) {
                 String reason = switch (error) {
                     case MODEL_MISSING -> "Modèle introuvable. Vérifie le fichier importé.";
-                    case LOW_MEMORY -> "Mémoire disponible insuffisante. Ferme quelques applications.";
+                    case LOW_MEMORY -> "RAM insuffisante pour Qwen. Dans Gérer le modèle, active le mode léger. MangaVoice fonctionne sans Qwen.";
                     case OFFLINE -> "Ressource indisponible hors connexion.";
                     case CANCELLED -> "Génération annulée.";
                     case OVERHEATING -> "Téléphone trop chaud. Laisse-le refroidir.";
