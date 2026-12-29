@@ -8,11 +8,7 @@ import android.os.*;
 import android.provider.OpenableColumns;
 import android.view.*;
 import android.widget.*;
-import com.google.android.gms.tasks.Task;
-import com.google.android.gms.tasks.Tasks;
-import com.google.mlkit.vision.common.InputImage;
 import com.google.mlkit.vision.text.*;
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 import java.io.*;
 import java.util.*;
 import java.util.concurrent.*;
@@ -70,7 +66,7 @@ public final class MainActivity extends BakaUi {
     });
     root.addView(add);
     gap(root, 8);
-    root.addView(button("Navigateur Firefox (test)", false, () -> openGecko("")));
+    root.addView(button("Navigateur · zones OCR", false, () -> openGecko("")));
     gap(root, 8);
     root.addView(button("Voix et serveur facultatif", false, this::settings));
     gap(root, 10);
@@ -247,7 +243,7 @@ public final class MainActivity extends BakaUi {
         .setView(scroll).setNegativeButton("Annuler", null)
         .setPositiveButton(autoplay ? "Importer et écouter" : "Importer", (d,w) ->
             convert(uris, title.getText().toString().trim(), autoplay, null, 0,
-                server.isChecked() ? endpoint : "", model)).show();
+                server.isChecked() ? endpoint : "", model, null)).show();
   }
 
   private void settings() {
@@ -319,6 +315,9 @@ public final class MainActivity extends BakaUi {
       blocks.add(new DialogueOrder.Block(block.getText(), box == null ? 0 : box.centerX(),
           box == null ? Integer.MAX_VALUE : box.centerY(), box == null ? 0 : box.height()));
     }
+    return orderedLines(blocks,page);
+  }
+  static List<Library.Line> orderedLines(List<DialogueOrder.Block> blocks,int page) {
     List<Library.Line> lines = new ArrayList<>();
     for (String text : DialogueOrder.sort(blocks)) {
       for (int start = 0; start < text.length(); start += 3500) {
@@ -334,7 +333,9 @@ public final class MainActivity extends BakaUi {
     if(id==null||!id.matches("[0-9a-f-]{36}")||count<1||count>300){toast("Capture invalide");return;}
     File dir=new File(getCacheDir(),"gecko-"+id);
     if(busy){deleteCapture(dir);return;}
-    convert(java.util.Collections.emptyList(),name==null?"Chapitre web":name,true,dir,count,"","");
+    int[] boxes=data.getIntArrayExtra("boxes");
+    if(boxes!=null && boxes.length!=4*count){deleteCapture(dir);toast("Cadrage invalide");return;}
+    convert(java.util.Collections.emptyList(),name==null?"Chapitre web":name,true,dir,count,"","",boxes);
   }
   static void deleteCapture(File dir){
     File[] files=dir.listFiles();if(files!=null)for(File f:files)f.delete();dir.delete();
@@ -366,7 +367,7 @@ public final class MainActivity extends BakaUi {
   }
 
   private void convert(List<Uri> uris, String name, boolean autoplay, File capture, int count,
-                       String endpoint, String model) {
+                       String endpoint, String model, int[] boxes) {
     if (busy) return;
     beginImport(autoplay);
     progress.setVisibility(View.VISIBLE);
@@ -375,9 +376,8 @@ public final class MainActivity extends BakaUi {
     String chapter = name.isEmpty() ? "Chapitre" : name;
     worker.execute(() -> {
       File dir = new File(getCacheDir(), "import-" + UUID.randomUUID());
-      TextRecognizer recognizer = null;
-      try {
-        recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+      try (StripOcr reader = new StripOcr()) {
+        StringBuilder unreadable = new StringBuilder();
         if (!dir.mkdir()) throw new IOException("Cache indisponible");
         List<Page> pages = capture == null ? pages(uris, dir) : capturedPages(capture, count);
         if (pages.isEmpty()) throw new IOException("Aucune page image");
@@ -391,56 +391,57 @@ public final class MainActivity extends BakaUi {
             progress.setIndeterminate(false);
             progress.setMax(total);
             progress.setProgress(current - 1);
-            status.setText("Analyse page " + current + " / " + total);
+            status.setText((boxes==null?"Analyse page ":"OCR local · zone ") + current + " / " + total);
           });
-          Bitmap bitmap = bitmap(pages.get(i).file);
-          Task<Text> ocr = null;
-          try {
-            ocr = recognizer.process(InputImage.fromBitmap(bitmap, 0));
-            Text result = Tasks.await(ocr, 60, TimeUnit.SECONDS);
-            List<Library.Line> generated = ocrLines(result, current);
-            if (!cancel && capture == null && !endpoint.isEmpty()) {
-              try {
-                List<Library.Line> visual = Vision.analyze(bitmap, endpoint, model, history, result.getText(), current, () -> cancel);
-                if (!visual.isEmpty()) generated = visual;
-                else fallback++;
-              } catch (Exception ex) { fallback++; }
-            }
-            if (generated.isEmpty()) empty++;
-            lines.addAll(generated);
-            StringBuilder context = new StringBuilder(history);
-            for (Library.Line line : generated) {
-              characters += line.text.length() + line.speaker.length() + line.emotion.length();
-              if (lines.size() > 10000 || characters > 1500000)
-                throw new IOException("Chapitre trop long. Importe moins de pages.");
-              context.append(line.speaker).append(" : ").append(line.text).append('\n');
-            }
-            history = context.substring(Math.max(0, context.length() - 3500));
-          } finally {
-            // Interrupting Tasks.await does not cancel ML Kit's native image read.
-            if (ocr != null && !ocr.isComplete()) {
-              TextRecognizer pending = recognizer;
-              recognizer = null;
-              ocr.addOnCompleteListener(Runnable::run, ignored -> {
-                bitmap.recycle();
-                pending.close();
-              });
-            } else bitmap.recycle();
+          File file = pages.get(i).file;
+          List<Library.Line> generated;
+          if (capture!=null || (endpoint.isEmpty() && StripOcr.supports(file))) {
+            int[] box=boxes==null?null:Arrays.copyOfRange(boxes,4*i,4*i+4);
+            generated=reader.read(file,box,current,()->cancel);
+          } else {
+            // Local formats without region decoding or explicitly authorized visual analysis.
+            Bitmap bitmap=bitmap(file);
+            try {
+              Text result=reader.scan(bitmap);
+              generated=ocrLines(result,current);
+              if (!cancel && !endpoint.isEmpty()) {
+                try {
+                  List<Library.Line> visual=Vision.analyze(bitmap,endpoint,model,history,result.getText(),current,()->cancel);
+                  if (!visual.isEmpty()) generated=visual;
+                  else fallback++;
+                } catch (Exception ex) { fallback++; }
+              }
+            } finally { reader.release(bitmap); }
           }
+          if (generated.isEmpty()) {
+            empty++;
+            if (empty<=8) unreadable.append(empty==1?"":", ").append(current);
+          }
+          lines.addAll(generated);
+          StringBuilder context = new StringBuilder(history);
+          for (Library.Line line : generated) {
+            characters += line.text.length() + line.speaker.length() + line.emotion.length();
+            if (lines.size() > 10000 || characters > 1500000)
+              throw new IOException("Chapitre trop long. Importe moins de pages.");
+            context.append(line.speaker).append(" : ").append(line.text).append('\n');
+          }
+          history = context.substring(Math.max(0, context.length() - 3500));
         }
         if (cancel) throw new IOException("Annulé");
-        if (lines.isEmpty()) throw new IOException("Aucun dialogue ou récit détecté");
+        if (lines.isEmpty()) throw new IOException("Aucun texte lisible. Essaie un cadre plus serré autour des bulles entières.");
         String id = UUID.randomUUID().toString();
         Library.save(this, id, chapter, lines);
         String message = "Chapitre prêt · " + lines.size() + " passages"
             + (fallback > 0 ? " · OCR seul sur " + fallback + " page(s)" : "")
-            + (empty > 0 ? " · " + empty + " page(s) sans texte détecté" : "");
+            + (empty > 0 ? " · " + empty + (boxes==null?" page(s)":" zone(s)") + " sans texte détecté ("
+                + unreadable + (empty>8?", …":"") + ")" : "");
         runOnUiThread(() -> saved(id, message));
       } catch (Exception e) {
         runOnUiThread(() -> done("Import interrompu · " +
             (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage())));
+      } catch (OutOfMemoryError error) {
+        runOnUiThread(() -> done("Mémoire insuffisante. Essaie une zone plus petite."));
       } finally {
-        if (recognizer != null) recognizer.close();
         deleteCapture(dir);
         if (capture != null) deleteCapture(capture);
       }

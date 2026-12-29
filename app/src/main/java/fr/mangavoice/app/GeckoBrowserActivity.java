@@ -40,6 +40,7 @@ public final class GeckoBrowserActivity extends Activity {
     private int expected,received;
     private long captureBytes;
     private Button listenButton;
+    private AssistedCapture zones;
     private final Handler timer=new Handler(Looper.getMainLooper());
     private final Runnable timeout=()->abortCapture("Capture interrompue : délai dépassé");
     private JSONArray candidates = new JSONArray();
@@ -73,9 +74,12 @@ public final class GeckoBrowserActivity extends Activity {
         root.addView(bar);
         address.setOnEditorActionListener((v,a,e)->{load(address.getText().toString());return true;});
         status=new TextView(this);status.setTextColor(TEXT);status.setPadding(dp(12),dp(8),dp(12),dp(8));
+        // Keep the viewport fixed while transfer progress changes on narrow phones.
+        status.setLines(2);
         status.setText("Firefox · navigation expérimentale");
         root.addView(status);
         detection=new TextView(this);detection.setTextColor(TEXT);detection.setPadding(dp(12),dp(4),dp(12),dp(8));
+        detection.setLines(2);
         detection.setText("Détection des pages : initialisation…");root.addView(detection);
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100);progress.setVisibility(View.GONE);root.addView(progress);
@@ -85,7 +89,13 @@ public final class GeckoBrowserActivity extends Activity {
         actions.addView(button("Pages détectées",this::showPages),new LinearLayout.LayoutParams(0,-2,1));
         actions.addView(button("Actualiser",()->{if(session!=null&&!currentUrl.isEmpty())session.reload();}),new LinearLayout.LayoutParams(0,-2,1));
         root.addView(actions);
+        LinearLayout selection=new LinearLayout(this);
+        Button frame=button("Zone OCR",()->{}), basket=button("Mes zones",()->{});
+        selection.addView(frame,new LinearLayout.LayoutParams(0,-2,1));
+        selection.addView(basket,new LinearLayout.LayoutParams(0,-2,1));
+        root.addView(selection);
         listenButton=button("Écouter les pages chargées",this::requestCapture);listenButton.setEnabled(false);root.addView(listenButton);
+        zones=new AssistedCapture(this,files,status,frame,basket,this::updateButtons);
         setContentView(root);
 
         try {
@@ -128,9 +138,14 @@ public final class GeckoBrowserActivity extends Activity {
                                 ||sender.environmentType!=WebExtension.MessageSender.ENV_TYPE_CONTENT_SCRIPT
                                 ||!sameDocument(sender.url,currentUrl)||!(message instanceof JSONObject))return null;
                             JSONObject report=(JSONObject)message;
+                            if(report.optString("type").startsWith("zone-"))return zones.receive(report);
                             if("capture-page-v1".equals(report.optString("type"))||"capture-end-v1".equals(report.optString("type"))||"capture-error-v1".equals(report.optString("type")))
                                 return receiveCapture(report);
                             if(!acceptReport(report))return GeckoResult.fromValue((Object)Boolean.FALSE);
+                            if(!capturePending) {
+                                JSONObject manual=zones.command(report);
+                                if(manual!=null)return GeckoResult.fromValue((Object)manual);
+                            }
                             if(capturePending&&!captureSent){
                                 if(!sameDocument(captureUrl,currentUrl)||captureRevision!=revision||expected!=candidates.length()||!allLoaded()){
                                     abortCapture("Les pages ont changé ; relance la capture.");return GeckoResult.fromValue((Object)Boolean.FALSE);
@@ -160,8 +175,14 @@ public final class GeckoBrowserActivity extends Activity {
         int i=a.indexOf('#'),k=b.indexOf('#');
         return (i<0?a:a.substring(0,i)).equals(k<0?b:b.substring(0,k));
     }
+    private void updateButtons() {
+        if(zones==null || listenButton==null)return;
+        listenButton.setEnabled(capturePending || (!zones.active() && allLoaded()));
+    }
     private void resetDetection(){
+        zones.clear();
         if(capturePending)abortCapture("Navigation modifiée : capture annulée");
+        zones.ready("",false);
         candidates=new JSONArray();truncated=false;unresolved=duplicates=stable=revision=expectedByUser=0;if(listenButton!=null)listenButton.setEnabled(false);
         detection.setText(extensionReady?"Détection : en attente des images…":"Détection : initialisation…");
     }
@@ -182,7 +203,8 @@ public final class GeckoBrowserActivity extends Activity {
         int r=report.optInt("revision",0),st=report.optInt("stable",0),u=report.optInt("unresolved",-1),du=report.optInt("duplicates",-1);
         if(r<1||st<1||st>3||u<0||u>5000||du<0||du>300)return false;
         candidates=safe;truncated=report.optBoolean("truncated");revision=r;stable=st;unresolved=u;duplicates=du;
-        if(!capturePending)listenButton.setEnabled(allLoaded());
+        zones.ready(report.optString("url"),extensionReady&&!capturePending);
+        updateButtons();
         if(!capturePending)detection.setText("Images candidates : "+safe.length()+" · chargées : "+loaded+
             " · "+readinessLabel());
         return true;
@@ -202,7 +224,7 @@ public final class GeckoBrowserActivity extends Activity {
     }
     private void requestCapture(){
         if(capturePending){abortCapture("Capture annulée");return;}
-        if(!allLoaded())return;
+        if(zones.active() || !allLoaded())return;
         final int confirmedRevision=revision,confirmedCount=candidates.length();
         final String confirmedUrl=currentUrl;
         EditText expectedInput=new EditText(this);expectedInput.setInputType(InputType.TYPE_CLASS_NUMBER);
@@ -220,10 +242,11 @@ public final class GeckoBrowserActivity extends Activity {
             .setNegativeButton("Annuler",null).show();
     }
     private void beginCapture(){
-        if(capturePending||!allLoaded()||!isHttps(currentUrl))return;
+        if(zones.active()||capturePending||!allLoaded()||!isHttps(currentUrl))return;
+        zones.ready(currentUrl,false);
         captureToken=UUID.randomUUID().toString();captureUrl=currentUrl;captureTitle="Chapitre web";
         captureDir=new File(getCacheDir(),"gecko-"+captureToken);
-        if(!captureDir.mkdir()){status.setText("Impossible de créer le cache");return;}
+        if(!captureDir.mkdir()){zones.ready(currentUrl,true);status.setText("Impossible de créer le cache");return;}
         expected=candidates.length();captureRevision=revision;received=0;captureBytes=0;capturePending=true;captureSent=false;
         listenButton.setText("Annuler la capture");listenButton.setEnabled(true);
         detection.setText("Préparation de la capture…");timer.postDelayed(timeout,20000);
@@ -309,15 +332,30 @@ public final class GeckoBrowserActivity extends Activity {
         captureDir=null;captureToken=null;
         if(listenButton!=null){listenButton.setText("Écouter les pages chargées");listenButton.setEnabled(allLoaded());}
         if(detection!=null)detection.setText(reason);
+        zones.ready(currentUrl,extensionReady);
     }
     private void showPages(){
-        StringBuilder s=new StringBuilder("État : "+readinessLabel()+"\nUn lot stable n’atteste pas que le chapitre entier est présent. Fais défiler le lecteur normalement pour charger les pages différées.\n\n");
-        for(int i=0;i<candidates.length();i++){
-            JSONObject p=candidates.optJSONObject(i);
-            if(p!=null)s.append(i+1).append(" · ").append(p.optInt("width")).append(" × ").append(p.optInt("height"))
-                .append(p.optBoolean("loaded")?" · chargée":" · en attente").append('\n');
+        if(capturePending || zones.pending())return;
+        if(candidates.length()==0){
+            status.setText("Aucune page détectée. Centre une image visible et essaie Zone OCR.");
+            return;
         }
-        new android.app.AlertDialog.Builder(this).setTitle("Pages détectées").setMessage(s.toString()).setPositiveButton("Fermer",null).show();
+        int version=revision;
+        String document=currentUrl;
+        String[] labels=new String[candidates.length()];
+        boolean[] ready=new boolean[labels.length];
+        for(int i=0;i<labels.length;i++){
+            JSONObject row=candidates.optJSONObject(i);
+            ready[i]=row.optBoolean("loaded");
+            labels[i]=(i+1)+" · "+row.optInt("width")+" × "+row.optInt("height")
+                    +(ready[i]?" · Aperçu":" · En attente");
+        }
+        new android.app.AlertDialog.Builder(this).setTitle("Choisis une image · "+readinessLabel())
+                .setItems(labels,(d,i)->{
+                    if(!ready[i]){status.setText("Image encore en attente.");return;}
+                    if(version!=revision || !sameDocument(document,currentUrl)){status.setText("Les pages ont changé. Rouvre la liste.");return;}
+                    zones.ask(i+1,version);
+                }).setNegativeButton("Fermer",null).show();
     }
     private void load(String input){
         String url=input.trim();
@@ -328,11 +366,16 @@ public final class GeckoBrowserActivity extends Activity {
         if(keyboard!=null)keyboard.hideSoftInputFromWindow(address.getWindowToken(),0);
         resetDetection();currentUrl=url;session.loadUri(url);
     }
-    private void back(){if(session!=null&&canGoBack)session.goBack();else finish();}
+    private void back(){
+        if(zones.active()){zones.confirmDiscard();return;}
+        if(session!=null&&canGoBack)session.goBack();else finish();
+    }
+    @Override protected void onPause(){zones.pause();super.onPause();}
     @Override public void onBackPressed(){back();}
     @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putString("url",currentUrl);}
     @Override protected void onDestroy(){
         timer.removeCallbacks(timeout);if(capturePending)abortCapture("Capture annulée");
+        zones.clear();
         files.shutdown();
         if(gecko!=null&&session!=null){gecko.releaseSession();if(session.isOpen())session.close();}
         super.onDestroy();

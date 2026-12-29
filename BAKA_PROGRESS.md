@@ -1,5 +1,13 @@
 # Suivi de Baka OS
 
+## 29 décembre 2026 · alpha05 · validation des zones
+
+- Alpha04 `25080dbf7f6a79f9fd294ad0dde8dac559e6b42f`, [CI réussie](https://github.com/yanisfounas12346-alt/nouveau-depot/actions/runs/52269717554). 33 tests JVM, 9 tests Android, 13 contrôles JavaScript et 4 scénarios Chromium. Départ alpha05 au SHA `3fa73363f7415d5a420fb3dfc3f935ca0f85c980` avec le plan priorisé et [CI réussie](https://github.com/yanisfounas12346-alt/nouveau-depot/actions/runs/52467501217).
+- Retour Redmi. La capture montre 15 images candidates chargées avec un élément incertain et le bouton de chapitre grisé. Un autre essai a dépassé le délai de capture. Le modèle texte facultatif est trop lourd pour la mémoire disponible selon l’utilisateur. Le navigateur et la détection sont observés. L’OCR et l’écoute web restent à confirmer.
+- Incrément en cours. Sélection manuelle visible ou par numéro, aperçus après défilement sur option, cadre et zoom, validation individuelle et finale, ordre et alertes, transfert fractionné, cache borné, OCR local par bandes et indication des zones sans texte. Le lot complet garde ses contrôles. Aucun modèle génératif nécessaire pour l’OCR.
+- Vérification initiale. 13 contrôles de classification et de préparation exécutés sous V8. Suite Chromium étendue, tests JVM de géométrie, tests Android des dialogues, de la lecture partielle et des jonctions ajoutés. Vérifier la compilation, le lint, les scénarios Chromium, l’émulateur et l’APK sur le [run de ce commit](https://github.com/yanisfounas12346-alt/nouveau-depot/actions/workflows/baka-os-apk.yml?query=branch%3Abaka-os) et confronter le SHA à celui du fichier `commit.txt` de l’archive.
+- Prochaine étape obligatoire après CI. [Protocole Redmi](docs/TEST_PLAN.md#alpha05--zones-ocr) sur contenu autorisé, avec mémoire, qualité des petites lettres et des bulles coupées, interruptions, ordre et écoute. Le coût total du navigateur et de ML Kit n’est pas mesuré sur l’appareil. Les restrictions du site peuvent bloquer la lecture des pixels.
+
 ## Historique vérifié les 27 et 28 décembre 2026
 
 - `b9038d79f649610e6625a7379772aaea01476bfa` · premier lanceur facultatif et MangaVoice intégré. [CI réussie](https://github.com/yanisfounas12346-alt/nouveau-depot/actions/runs/52097088289).

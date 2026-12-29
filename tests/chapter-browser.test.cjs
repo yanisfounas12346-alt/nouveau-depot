@@ -76,9 +76,83 @@ async function scenario(browser, mode) {
   await page.close();
 }
 
+async function assisted(browser,mode) {
+  const page=await browser.newPage({viewport:{width:600,height:720}});
+  const token="cf034d6d-32bd-4c80-a591-dacd53016ac7";
+  const log=[];
+  const total=mode==="visible"?15:2;
+  const order=mode==="selected"?2:0;
+  try {
+    await page.route("**/*",route=>{
+      const p=new URL(route.request().url()).pathname;
+      if(p==="/") {
+        const imgs=Array.from({length:total},(_,i)=>
+          '<img width="600" height="800" src="'+(i===0&&mode==="cors"?"https://autre.test":"")+
+          '/one.png?i='+i+'">').join("");
+        return route.fulfill({contentType:"text/html",body:
+          '<!doctype html><style>body{margin:0}img{display:block}</style>'+imgs+
+          '<img width="8" height="8" data-src="/missing.png">'});
+      }
+      if(p==="/one.png") return route.fulfill({path:path.join(fixture,"page-1.png")});
+      return route.abort();
+    });
+    await page.goto("https://lecture.test/");
+    await page.exposeFunction("receive",(app,m)=>{
+      assert.equal(app,"mangavoice");
+      log.push(m);
+      if(log.length===1 && m.type==="chapter-candidates-v1")
+        return {zone:token,order,revision:m.revision,scrollId:m.scrollId};
+      return true;
+    });
+    await page.evaluate(async mode=>{
+      await Promise.all([...document.images].slice(0,-1).map(img=>img.decode()));
+      window.browser={runtime:{async sendNativeMessage(app,m){
+        const ack=await window.receive(app,m);
+        if(m.type==="zone-start-v1"&&mode==="mutation")document.images[0].remove();
+        if(["zone-end-v1","zone-error-v1"].includes(m.type))window.done=true;
+        return ack;
+      }}};
+    },mode);
+    await page.addScriptTag({path:extension});
+    await page.waitForFunction(()=>window.done===true,null,{timeout:15000});
+    assert.equal(log[0].unresolved,1);
+    assert.equal(log[0].readiness,"unresolved");
+    assert.equal(log[0].pages.length,total);
+    assert.ok(log[0].pages.every(p=>p.loaded));
+    assert.ok(!log.some(m=>m.type.startsWith("capture-")));
+    const z=log.filter(m=>m.type.startsWith("zone-"));
+    assert.ok(z.every(m=>m.token===token));
+    assert.equal(z[0].type,"zone-start-v1");
+    assert.equal(z[0].order,order||1);
+    if(mode==="cors"||mode==="mutation") {
+      assert.equal(z.at(-1).type,"zone-error-v1");
+      assert.equal(z.at(-1).reason,mode==="cors"?"cors":"changed");
+      assert.equal(z.length,2);
+    } else {
+      assert.equal(z.at(-1).type,"zone-end-v1");
+      const {sx,sy,sw,sh,width,height,iw,ih}=z[0];
+      assert.deepEqual([sx,sy,sw,sh],[0,0,iw,order?ih:Math.round(ih*.9)]);
+      assert.ok(width*height<=2350000 && width>0 && height>0);
+      const parts=z.slice(1,-1);
+      assert.ok(parts.length>0);
+      assert.equal(z.at(-1).chunks,parts.length);
+      parts.forEach((p,i)=>{
+        assert.equal(p.type,"zone-chunk-v1");
+        assert.equal(p.number,i);
+        assert.ok(p.data.length<=98304);
+      });
+      const jpeg=Buffer.from(parts.map(p=>p.data).join(""),"base64");
+      assert.equal(jpeg.readUInt16BE(0),0xffd8);
+      assert.equal(jpeg.readUInt16BE(jpeg.length-2),0xffd9);
+    }
+    console.log("Assisted crop in Chromium:",mode,"OK");
+  } finally { await page.close(); }
+}
+
 (async () => {
   const browser = await chromium.launch({executablePath: process.env.CHROMIUM});
   try {
+    for(const mode of ["visible","selected","cors","mutation"])await assisted(browser,mode);
     await Promise.race([
       Promise.all(["ok","duplicate","cors","mutation"].map(mode => scenario(browser, mode))),
       new Promise((_, reject) => setTimeout(() => reject(Error("Fixture timed out")), 30000).unref())

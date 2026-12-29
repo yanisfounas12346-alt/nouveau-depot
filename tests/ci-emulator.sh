@@ -103,6 +103,29 @@ adb shell settings put secure tts_default_locale "$engine:fr_FR"
 [[ "$(adb shell settings get secure tts_default_locale | tr -d '\r')" == "$engine:fr_FR" ]]
 tests=0
 gradle --no-daemon :app:connectedDebugAndroidTest || tests=$?
+# Summarize the reports of this disposable build, retaining the instrumentation exit code.
+python3 - <<'PY'
+from pathlib import Path
+import xml.etree.ElementTree as ET
+
+for label, folder in [('JVM', 'test-results/testDebugUnitTest'),
+                      ('Android', 'outputs/androidTest-results/connected')]:
+    cases = {}
+    for xml in (Path('app/build') / folder).rglob('TEST-*.xml'):
+        for case in ET.parse(xml).iter('testcase'):
+            cases[case.get('classname'), case.get('name')] = case
+    print(label, len(cases), 'tests')
+    for (suite, name), case in cases.items():
+        outcome = next((node for node in case if node.tag in ('failure','error','skipped')), None)
+        if outcome is not None:
+            print(label, suite, name, outcome.tag, str(outcome.get('message', ''))[:350])
+        elif suite and suite.endswith(('StripOcrTest','AssistedCaptureTest','ZonePlanTest')):
+            print(label, suite, name, 'OK')
+lint = Path('app/build/reports/lint-results-debug.xml')
+if lint.exists():
+    issues = list(ET.parse(lint).iter('issue'))
+    print('Lint', {s:sum(i.get('severity') == s for i in issues) for s in ('Fatal','Error','Warning')})
+PY
 # Gradle removes the test installation. Check the actual archived APK and both HOME choices.
 wait_for_home() {
   local expected=$1
